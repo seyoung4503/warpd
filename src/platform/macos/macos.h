@@ -128,9 +128,6 @@ void osx_commit();
 const char *osx_active_app();
 void osx_type_text(const char *utf8);
 
-struct ui_element {
-	double x, y, w, h;
-};
 size_t osx_ui_elements(struct ui_element *out, size_t max, int timeout_ms);
 
 #endif

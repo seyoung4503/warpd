@@ -1714,6 +1714,13 @@ const char *mm_bag_value(const struct mm_bag *bag, const char *key)
 	return e ? e->val.raw : NULL;
 }
 
+const struct mm_propval *mm_bag_propval(const struct mm_bag *bag,
+					const char *key)
+{
+	const struct mm_bag_entry *e = bag_entry((struct mm_bag *)bag, key);
+	return e ? &e->val : NULL;
+}
+
 static void cmd_free(struct mm_cmd *c)
 {
 	free(c->arg);

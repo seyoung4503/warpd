@@ -144,6 +144,12 @@ static int precondition_ok(const struct mm_watcher *w,
 	return 0;
 }
 
+int mm_watcher_precondition(const struct mm_watcher *w,
+			    const struct mm_combo *combo)
+{
+	return precondition_ok(w, combo, NULL);
+}
+
 /* ------------------------------------------------------- eaten tracking */
 
 static struct mm_eaten_key *eaten_find(struct mm_watcher *w, int key)

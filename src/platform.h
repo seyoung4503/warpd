@@ -29,6 +29,10 @@ struct input_event {
 	uint8_t pressed;
 };
 
+struct ui_element {
+	double x, y, w, h;
+};
+
 struct hint {
 	int x;
 	int y;
@@ -103,6 +107,9 @@ struct platform {
 	void (*type_text)(const char *utf8);
 	/* Sends a synthetic key press/release that bypasses the grab. */
 	void (*send_key)(uint8_t code, int pressed);
+	/* Enumerates actionable UI elements of the frontmost window. */
+	size_t (*ui_elements)(struct ui_element *out, size_t max,
+			      int timeout_ms);
 };
 
 void platform_run(int (*main) (struct platform *platform));

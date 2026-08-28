@@ -166,5 +166,7 @@ const struct mm_mode *mm_config_mode(const struct mm_config *cfg,
 const struct mm_bag *mm_mode_bag(const struct mm_mode *mode,
 				 const char *section);
 const char *mm_bag_value(const struct mm_bag *bag, const char *key);
+const struct mm_propval *mm_bag_propval(const struct mm_bag *bag,
+					const char *key);
 
 #endif

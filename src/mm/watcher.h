@@ -125,4 +125,9 @@ void mm_watcher_virtual_key(struct mm_watcher *w, int key, int pressed,
 
 struct mm_wmode *mm_watcher_find_mode(struct mm_watcher *w, const char *name);
 
+/* Evaluates a combo's precondition against the current key state (used
+ * for conditional property values: "dflt | _{vk} -> value"). */
+int mm_watcher_precondition(const struct mm_watcher *w,
+			    const struct mm_combo *combo);
+
 #endif

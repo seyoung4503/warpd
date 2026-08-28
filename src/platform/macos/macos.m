@@ -235,6 +235,7 @@ static void *mainloop(void *arg)
 		.active_app = osx_active_app,
 		.type_text = osx_type_text,
 		.send_key = send_key,
+		.ui_elements = osx_ui_elements,
 	};
 
 	main(&platform);

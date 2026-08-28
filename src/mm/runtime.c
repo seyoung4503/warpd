@@ -59,6 +59,11 @@ struct mm_runtime {
 	double last_hint_x, last_hint_y;
 	int have_last_hint;
 
+	/* Indicator */
+	int indicator_shown;
+	int ind_x, ind_y;
+	char ind_color[16];
+
 	/* Live reload */
 	char config_path[1024];
 	long config_mtime;
@@ -92,19 +97,42 @@ static enum mm_button button_of(const char *s)
 	return MM_BTN_LEFT;
 }
 
-static double bag_double(const struct mm_mode *mode, const char *section,
-			 const char *key, double dflt)
+/*
+ * Resolves a conditional property value ("dflt | _{vk} -> value") against
+ * the current key state: the last matching precondition-only branch wins.
+ */
+static const char *resolve_propval(const struct mm_propval *pv)
 {
-	const struct mm_bag *bag = mm_mode_bag(mode, section);
-	const char *v = bag ? mm_bag_value(bag, key) : NULL;
-	return v ? atof(v) : dflt;
+	const char *v = pv->dflt ? pv->dflt : (pv->n_branches ? NULL : pv->raw);
+
+	for (size_t i = 0; i < pv->n_branches; i++) {
+		const struct mm_branch *br = &pv->branches[i];
+		for (size_t a = 0; a < br->combos.n; a++) {
+			const struct mm_combo *c = &br->combos.v[a];
+			if (c->n_sets)
+				continue; /* value-on-combo: not evaluated here */
+			if (mm_watcher_precondition(&rt.engine.watcher, c)) {
+				v = br->value;
+				break;
+			}
+		}
+	}
+	return v;
 }
 
 static const char *bag_str(const struct mm_mode *mode, const char *section,
 			   const char *key)
 {
 	const struct mm_bag *bag = mm_mode_bag(mode, section);
-	return bag ? mm_bag_value(bag, key) : NULL;
+	const struct mm_propval *pv = bag ? mm_bag_propval(bag, key) : NULL;
+	return pv ? resolve_propval(pv) : NULL;
+}
+
+static double bag_double(const struct mm_mode *mode, const char *section,
+			 const char *key, double dflt)
+{
+	const char *v = bag_str(mode, section, key);
+	return v ? atof(v) : dflt;
 }
 
 /* ------------------------------------------------------- mode building */
@@ -561,6 +589,40 @@ static void feat_position(void *ud, enum mm_cmd_kind kind, int delta)
 
 /* --------------------------------------------------------------- hints */
 
+/* Builds a mesh over arbitrary points with base-alphabet labels. */
+static int build_point_mesh(struct mm_runtime *r, const struct ui_element *els,
+			    size_t n)
+{
+	int len = 1;
+	size_t cap = (size_t)r->alphabet_n;
+
+	if (!n || !r->alphabet_n)
+		return -1;
+	while (cap < n) {
+		cap *= (size_t)r->alphabet_n;
+		if (++len > MM_HINT_MAX_KEYS)
+			return -1;
+	}
+
+	r->mesh.hints = calloc(n, sizeof(*r->mesh.hints));
+	r->mesh.n = n;
+	r->mesh.prefix_len = -1;
+	for (size_t i = 0; i < n; i++) {
+		struct mm_hint *h = &r->mesh.hints[i];
+		size_t idx = i;
+		h->cx = els[i].x;
+		h->cy = els[i].y;
+		h->w = els[i].w > 0 ? els[i].w : 40;
+		h->h = els[i].h > 0 ? els[i].h : 40;
+		h->n_keys = len;
+		for (int k = len - 1; k >= 0; k--) {
+			h->keys[k] = r->alphabet[idx % r->alphabet_n];
+			idx /= (size_t)r->alphabet_n;
+		}
+	}
+	return 0;
+}
+
 static void hint_hide(struct mm_runtime *r)
 {
 	screen_t screens[MAX_SCREENS];
@@ -643,6 +705,41 @@ static void hint_show(struct mm_runtime *r, const struct mm_mode *mode)
 		}
 	}
 	r->hint_undo_key = mm_key_lookup(r->ctx.reg, "backspace");
+
+	/* UI hints (accessibility) and position-history hints are meshes
+	 * over points; everything else is a grid over the screen. */
+	const char *type = bag_str(mode, "hint", "type");
+	if (type && !strncmp(type, "ui", 2)) {
+		static struct ui_element els[MAX_HINTS];
+		size_t n = 0;
+		if (r->platform->ui_elements)
+			n = r->platform->ui_elements(els, MAX_HINTS, 300);
+		if (build_point_mesh(r, els, n) < 0) {
+			fprintf(stderr, "mm: no ui elements for hints\n");
+			return;
+		}
+		r->mesh_active = 1;
+		r->n_typed = 0;
+		hint_draw(r);
+		return;
+	}
+	if (type && !strcmp(type, "position-history")) {
+		static struct ui_element els[64];
+		for (size_t i = 0; i < r->n_history; i++) {
+			els[i].x = r->history[i].x;
+			els[i].y = r->history[i].y;
+			els[i].w = 40;
+			els[i].h = 40;
+		}
+		if (build_point_mesh(r, els, r->n_history) < 0) {
+			fprintf(stderr, "mm: empty position history\n");
+			return;
+		}
+		r->mesh_active = 1;
+		r->n_typed = 0;
+		hint_draw(r);
+		return;
+	}
 
 	r->platform->mouse_get_position(&scr, NULL, NULL);
 	r->platform->screen_get_dimensions(scr, &w, &h);
@@ -805,6 +902,43 @@ static void feat_tick(void *ud, double delta, long now_ms)
 			r->config_mtime = mt;
 			runtime_reload(r);
 			return;
+		}
+	}
+
+	/* Cursor indicator: a small box beside the pointer, colored by the
+	 * current state through conditional values. Skipped while a grid
+	 * or hint mesh owns the overlay. */
+	if (r->cfg_mode && !r->grid_active && !r->mesh_active) {
+		const char *en = bag_str(r->cfg_mode, "indicator", "enabled");
+		int want = en && !strcmp(en, "true");
+		if (want) {
+			const char *color =
+			    bag_str(r->cfg_mode, "indicator", "color");
+			int size = (int)bag_double(r->cfg_mode, "indicator",
+						   "size", 12);
+			screen_t scr;
+			int x, y;
+			r->platform->mouse_get_position(&scr, &x, &y);
+			if (!r->indicator_shown || x != r->ind_x ||
+			    y != r->ind_y ||
+			    strcmp(color ? color : "#FF0000", r->ind_color)) {
+				snprintf(r->ind_color, sizeof r->ind_color,
+					 "%s", color ? color : "#FF0000");
+				r->platform->screen_clear(scr);
+				r->platform->screen_draw_box(
+				    scr, x + 8, y + 8, size, size,
+				    r->ind_color);
+				r->platform->commit();
+				r->indicator_shown = 1;
+				r->ind_x = x;
+				r->ind_y = y;
+			}
+		} else if (r->indicator_shown) {
+			screen_t scr;
+			r->platform->mouse_get_position(&scr, NULL, NULL);
+			r->platform->screen_clear(scr);
+			r->platform->commit();
+			r->indicator_shown = 0;
 		}
 	}
 
