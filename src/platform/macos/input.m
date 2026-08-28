@@ -359,7 +359,13 @@ static void update_keymap()
 	UniChar chars[4];
 	UniCharCount len;
 	CFStringRef str;
-	TISInputSourceRef kbd = TISCopyCurrentKeyboardLayoutInputSource();
+	/*
+	 * Use the last-used ASCII-capable layout rather than the active one:
+	 * with a non-latin input source (e.g. Korean, Russian) active,
+	 * UCKeyTranslate yields non-latin names for every letter key and no
+	 * config binding can resolve.
+	 */
+	TISInputSourceRef kbd = TISCopyCurrentASCIICapableKeyboardLayoutInputSource();
 
 	assert(kbd);
 
