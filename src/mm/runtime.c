@@ -762,6 +762,7 @@ static void hint_show(struct mm_runtime *r, const struct mm_mode *mode)
 	}
 	r->mesh_active = 1;
 	r->n_typed = 0;
+	printf("mm: hint mesh: %zu hints\n", r->mesh.n);
 	hint_draw(r);
 }
 
