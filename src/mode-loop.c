@@ -62,6 +62,10 @@ int mode_loop(int initial_mode, int oneshot, int record_history)
 			mode = MODE_NORMAL;
 			ev = NULL;
 			break;
+		default:
+			/* Unknown mode: bail out instead of spinning. */
+			rc = 0;
+			goto exit;
 		}
 
 		if (oneshot && (initial_mode != MODE_NORMAL || (btn = config_input_match(ev, "buttons")))) {
