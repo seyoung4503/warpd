@@ -44,7 +44,30 @@ in `configuration/` (including `warpd.properties`), conformance scripts in
 - Mode = flat immutable record; mutation rebuilds it from a property-path
   setter table; history stack pops to target if already present.
 
-## Phases
+## Status (2026-08-28)
+
+The engine core is COMPLETE and conformance-verified: mousemaster's own
+combo test suite (macos/test, 11 phases, 56 scenarios) passes against
+the C engine (tests/mm/suite_test.c), all six official presets load and
+run E2E, and seven module test suites are ASan-clean. warpd runs it via
+`warpd --mm <config.properties> -f`.
+
+Done: combo parser+matcher+watcher (eat/regurgitate/preconditions/
+virtual keys/macros/remaps/history stack/timeouts), .properties config
+with extends and conditional values (resolved live against key state),
+motion+wheel velocity model, hint meshes (grid, ui-accessibility via AX,
+position-history) with selection capture, recursive 2x2 grid, position
+history, live reload, built-in virtual keys, cursor indicator, synthetic
+key repeat, permission-revocation safety.
+
+Not ported (deliberate): zoom and vision hints (need Screen Recording
+permission and a capture/render stack), Qt-grade visual polish
+(transitions/shadows/fonts), Windows layer, multi-screen hint meshes and
+screen filters, value-on-combo (non-precondition) mutations. Real-device
+keyboard-grab testing still pending — do it with the CPU watchdog armed
+and an SSH escape available.
+
+## Phases (original plan)
 
 1. **Combo model + parser** — DONE (src/mm/mm.h, keys.c, combo.h, combo.c;
    tests/mm/combo_test.c, 49 cases from the spec doc, ASan-clean).
