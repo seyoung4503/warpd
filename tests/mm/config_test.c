@@ -55,7 +55,7 @@ static void expect_error(const char *const *lines, size_t n,
 #define N(a) (sizeof(a) / sizeof(*(a)))
 
 static const struct mm_cmd *find_cmd(const struct mm_mode *m,
-				     enum mm_cmd_kind kind, const char *arg)
+				     enum mm_cfgcmd_kind kind, const char *arg)
 {
 	for (size_t i = 0; i < m->n_cmds; i++) {
 		const struct mm_cmd *c = &m->cmds[i];
@@ -69,7 +69,7 @@ static const struct mm_cmd *find_cmd(const struct mm_mode *m,
 	return NULL;
 }
 
-static size_t count_cmds(const struct mm_mode *m, enum mm_cmd_kind kind)
+static size_t count_cmds(const struct mm_mode *m, enum mm_cfgcmd_kind kind)
 {
 	size_t n = 0;
 	for (size_t i = 0; i < m->n_cmds; i++)
@@ -126,7 +126,7 @@ static void test_aliases_and_virtual_keys(void)
 	   "app alias with quoted name");
 
 	const struct mm_mode *idle = mm_config_mode(&cfg, "idle-mode");
-	const struct mm_cmd *to = idle ? find_cmd(idle, MM_CMD_TO,
+	const struct mm_cmd *to = idle ? find_cmd(idle, MM_CFG_TO,
 						  "normal-mode")
 				       : NULL;
 
@@ -169,17 +169,17 @@ static void test_two_modes(void)
 	ok(normal->stop_commands_from_previous_mode == 0,
 	   "other modes stop-commands default to false");
 
-	const struct mm_cmd *to = find_cmd(normal, MM_CMD_TO, "idle-mode");
+	const struct mm_cmd *to = find_cmd(normal, MM_CFG_TO, "idle-mode");
 
 	ok(to && to->combos.n == 2, "to combo alternatives parsed");
 
-	const struct mm_cmd *macro = find_cmd(normal, MM_CMD_MACRO, "copy");
+	const struct mm_cmd *macro = find_cmd(normal, MM_CFG_MACRO, "copy");
 
 	ok(macro && !strcmp(macro->combo_str, "+c") &&
 	       !strcmp(macro->payload, "+leftctrl +c -c -leftctrl"),
 	   "macro split into combo and output");
 
-	ok(find_cmd(normal, MM_CMD_BREAK_COMBO_PREPARATION, NULL) != NULL,
+	ok(find_cmd(normal, MM_CFG_BREAK_COMBO_PREPARATION, NULL) != NULL,
 	   "break-combo-preparation parsed");
 
 	ok(normal->timeout.enabled == 1 && normal->timeout.ms == 5000 &&
@@ -217,8 +217,8 @@ static void test_mode_extends(void)
 	}
 
 	const struct mm_mode *normal = mm_config_mode(&cfg, "normal-mode");
-	const struct mm_cmd *left = find_cmd(normal, MM_CMD_PRESS, "left");
-	const struct mm_cmd *right = find_cmd(normal, MM_CMD_PRESS, "right");
+	const struct mm_cmd *left = find_cmd(normal, MM_CFG_PRESS, "left");
+	const struct mm_cmd *right = find_cmd(normal, MM_CFG_PRESS, "right");
 
 	ok(normal->push_mode_to_history_stack == 1,
 	   "parent fills unset scalar");
@@ -270,7 +270,7 @@ static void test_single_property_inheritance(void)
 	ok(hint && mm_bag_value(hint, "type") &&
 	       !strcmp(mm_bag_value(hint, "type"), "grid"),
 	   "missing sub-key copied from referenced section");
-	ok(count_cmds(b, MM_CMD_START_MOVE) == 2,
+	ok(count_cmds(b, MM_CFG_START_MOVE) == 2,
 	   "combo section copied through property reference");
 
 	mm_config_free(&cfg);
@@ -450,11 +450,11 @@ static void test_warpd_properties(void)
 	   "drag-mode inherits normal-mode.mouse");
 
 	/* drag-mode.start-move=normal-mode.start-move */
-	ok(count_cmds(drag, MM_CMD_START_MOVE) == 4,
+	ok(count_cmds(drag, MM_CFG_START_MOVE) == 4,
 	   "drag-mode inherits the four start-move combos");
 
 	/* oneshot-mode.press=normal-mode.press */
-	const struct mm_cmd *press = find_cmd(oneshot, MM_CMD_PRESS, "left");
+	const struct mm_cmd *press = find_cmd(oneshot, MM_CFG_PRESS, "left");
 
 	ok(press && strstr(press->value, "+n"),
 	   "oneshot-mode inherits normal-mode.press.left");
@@ -479,7 +479,7 @@ static void test_warpd_properties(void)
 	/* click animation macro: 3 combo alternatives, long output. */
 	const struct mm_mode *indm = mm_config_mode(&cfg, "_indicator-mode");
 	const struct mm_cmd *anim =
-	    indm ? find_cmd(indm, MM_CMD_MACRO, "clickanimation") : NULL;
+	    indm ? find_cmd(indm, MM_CFG_MACRO, "clickanimation") : NULL;
 
 	ok(anim && anim->combos.n == 3 && anim->payload &&
 	       strstr(anim->payload, "~mouseburst"),

@@ -555,19 +555,19 @@ static void propval_copy(struct mm_config *cfg, struct mm_propval *dst,
 
 static const struct {
 	const char *name;
-	enum mm_cmd_kind kind;
+	enum mm_cfgcmd_kind kind;
 } cmd_kinds[] = {
-    {"to", MM_CMD_TO},
-    {"press", MM_CMD_PRESS},
-    {"release", MM_CMD_RELEASE},
-    {"start-move", MM_CMD_START_MOVE},
-    {"stop-move", MM_CMD_STOP_MOVE},
-    {"start-wheel", MM_CMD_START_WHEEL},
-    {"stop-wheel", MM_CMD_STOP_WHEEL},
-    {"toggle", MM_CMD_TOGGLE},
-    {"snap", MM_CMD_SNAP},
-    {"macro", MM_CMD_MACRO},
-    {"break-combo-preparation", MM_CMD_BREAK_COMBO_PREPARATION},
+    {"to", MM_CFG_TO},
+    {"press", MM_CFG_PRESS},
+    {"release", MM_CFG_RELEASE},
+    {"start-move", MM_CFG_START_MOVE},
+    {"stop-move", MM_CFG_STOP_MOVE},
+    {"start-wheel", MM_CFG_START_WHEEL},
+    {"stop-wheel", MM_CFG_STOP_WHEEL},
+    {"toggle", MM_CFG_TOGGLE},
+    {"snap", MM_CFG_SNAP},
+    {"macro", MM_CFG_MACRO},
+    {"break-combo-preparation", MM_CFG_BREAK_COMBO_PREPARATION},
 };
 
 static int cmd_kind_of(const char *section)
@@ -725,7 +725,7 @@ static int scalar_value(struct parser *p, const char *key, const char *val,
 	return 0;
 }
 
-static struct mm_cmd *mode_cmd(struct mm_mode *m, enum mm_cmd_kind kind,
+static struct mm_cmd *mode_cmd(struct mm_mode *m, enum mm_cfgcmd_kind kind,
 			       const char *arg)
 {
 	for (size_t i = 0; i < m->n_cmds; i++) {
@@ -741,7 +741,7 @@ static struct mm_cmd *mode_cmd(struct mm_mode *m, enum mm_cmd_kind kind,
 }
 
 static int add_cmd(struct parser *p, size_t mi, const char *key,
-		   enum mm_cmd_kind kind, const char *arg, const char *val)
+		   enum mm_cfgcmd_kind kind, const char *arg, const char *val)
 {
 	struct mm_cmd c;
 	struct mm_parse_ctx ctx = {&p->cfg->reg, &p->cfg->aliases, {0}};
@@ -751,7 +751,7 @@ static int add_cmd(struct parser *p, size_t mi, const char *key,
 	c.arg = arg ? xstrdup(arg) : NULL;
 	c.value = xstrdup(val);
 
-	if (kind == MM_CMD_MACRO) {
+	if (kind == MM_CFG_MACRO) {
 		const char *a1 = find_arrow(val);
 		const char *a2 = a1 ? find_arrow(a1 + 2) : NULL;
 		const char *a3 = a2 ? find_arrow(a2 + 2) : NULL;
@@ -884,19 +884,19 @@ static int parse_timeout_prop(struct parser *p, size_t mi, const char *key,
 	return rc;
 }
 
-static int valid_arg(enum mm_cmd_kind kind, const char *arg)
+static int valid_arg(enum mm_cfgcmd_kind kind, const char *arg)
 {
 	switch (kind) {
-	case MM_CMD_PRESS:
-	case MM_CMD_RELEASE:
-	case MM_CMD_TOGGLE:
+	case MM_CFG_PRESS:
+	case MM_CFG_RELEASE:
+	case MM_CFG_TOGGLE:
 		return !strcmp(arg, "left") || !strcmp(arg, "middle") ||
 		       !strcmp(arg, "right");
-	case MM_CMD_START_MOVE:
-	case MM_CMD_STOP_MOVE:
-	case MM_CMD_START_WHEEL:
-	case MM_CMD_STOP_WHEEL:
-	case MM_CMD_SNAP:
+	case MM_CFG_START_MOVE:
+	case MM_CFG_STOP_MOVE:
+	case MM_CFG_START_WHEEL:
+	case MM_CFG_STOP_WHEEL:
+	case MM_CFG_SNAP:
 		return !strcmp(arg, "up") || !strcmp(arg, "down") ||
 		       !strcmp(arg, "left") || !strcmp(arg, "right");
 	default:
@@ -1021,9 +1021,9 @@ static int parse_mode_line(struct parser *p, const char *key, const char *val)
 		}
 		rc = parse_timeout_prop(p, mi, key, segs[2], val);
 	} else if (cmd_kind_of(section) >= 0) {
-		enum mm_cmd_kind kind = (enum mm_cmd_kind)cmd_kind_of(section);
+		enum mm_cfgcmd_kind kind = (enum mm_cfgcmd_kind)cmd_kind_of(section);
 
-		if (kind == MM_CMD_BREAK_COMBO_PREPARATION) {
+		if (kind == MM_CFG_BREAK_COMBO_PREPARATION) {
 			if (nsegs > 2) {
 				rc = fail(p->err, p->errsz,
 					  "Invalid property key %s", key);
@@ -1043,7 +1043,7 @@ static int parse_mode_line(struct parser *p, const char *key, const char *val)
 				  "Invalid %s property key %s", section, key);
 			goto out;
 		}
-		if (kind == MM_CMD_TO &&
+		if (kind == MM_CFG_TO &&
 		    strcmp(segs[2], MM_RESERVED_MODE) != 0 &&
 		    check_mode_reference(p, key, segs[2]) < 0)
 			goto out;
@@ -1122,7 +1122,7 @@ static void fill_prop(struct mm_config *cfg, size_t child_idx,
 			struct mm_mode *child = &cfg->modes[child_idx];
 			struct mm_cmd copy;
 
-			if (pc->kind != (enum mm_cmd_kind)kind)
+			if (pc->kind != (enum mm_cfgcmd_kind)kind)
 				continue;
 			if (mode_cmd(child, pc->kind, pc->arg))
 				continue;
@@ -1306,7 +1306,7 @@ static void collect_references(const struct mm_mode *m, char ***out,
 			       size_t *nout)
 {
 	for (size_t i = 0; i < m->n_cmds; i++)
-		if (m->cmds[i].kind == MM_CMD_TO) {
+		if (m->cmds[i].kind == MM_CFG_TO) {
 			*out = realloc(*out, (*nout + 1) * sizeof(char *));
 			(*out)[(*nout)++] = xstrdup(m->cmds[i].arg);
 		}

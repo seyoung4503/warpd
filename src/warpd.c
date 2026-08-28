@@ -174,6 +174,16 @@ int oneshot_main(struct platform *_platform)
 	return ret;
 }
 
+static const char *mm_config_path = NULL;
+
+int mm_runtime_run(struct platform *platform, const char *config_path);
+
+int mm_main(struct platform *_platform)
+{
+	platform = _platform;
+	return mm_runtime_run(_platform, mm_config_path);
+}
+
 int daemon_main(struct platform *_platform)
 {
 	platform = _platform;
@@ -230,6 +240,7 @@ int main(int argc, char *argv[])
 		{"record", no_argument, NULL, 266},
 		{"drag", no_argument, NULL, 267},
 		{"screen", no_argument, NULL, 268},
+		{"mm", required_argument, NULL, 269},
 		{0}
 	};
 
@@ -292,6 +303,9 @@ int main(int argc, char *argv[])
 			case 267:
 				drag_flag = 1;
 				break;
+			case 269:
+				mm_config_path = optarg;
+				break;
 			case 260:
 				config_print_options();
 				return 0;
@@ -300,7 +314,14 @@ int main(int argc, char *argv[])
 		}
 	}
 
-	if (mode || oneshot_flag) {
+	if (mm_config_path) {
+		lock();
+		if (!foreground)
+			daemonize();
+		setvbuf(stdout, NULL, _IOLBF, 0);
+		printf("Starting warpd " VERSION " (mm engine)\n");
+		platform_run(mm_main);
+	} else if (mode || oneshot_flag) {
 		platform_run(oneshot_main);
 	} else {
 		lock();

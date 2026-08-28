@@ -41,19 +41,19 @@ struct mm_propval {
 	size_t n_branches;
 };
 
-enum mm_cmd_kind {
-	MM_CMD_TO,
-	MM_CMD_PRESS,
-	MM_CMD_RELEASE,
-	MM_CMD_START_MOVE,
-	MM_CMD_STOP_MOVE,
-	MM_CMD_START_WHEEL,
-	MM_CMD_STOP_WHEEL,
-	MM_CMD_TOGGLE,
-	MM_CMD_SNAP,
-	MM_CMD_MACRO,
-	MM_CMD_BREAK_COMBO_PREPARATION,
-	MM_CMD_KINDS,
+enum mm_cfgcmd_kind {
+	MM_CFG_TO,
+	MM_CFG_PRESS,
+	MM_CFG_RELEASE,
+	MM_CFG_START_MOVE,
+	MM_CFG_STOP_MOVE,
+	MM_CFG_START_WHEEL,
+	MM_CFG_STOP_WHEEL,
+	MM_CFG_TOGGLE,
+	MM_CFG_SNAP,
+	MM_CFG_MACRO,
+	MM_CFG_BREAK_COMBO_PREPARATION,
+	MM_CFG_KINDS,
 };
 
 /*
@@ -65,7 +65,7 @@ enum mm_cmd_kind {
  * output (remap holds the middle part of the 3-part form).
  */
 struct mm_cmd {
-	enum mm_cmd_kind kind;
+	enum mm_cfgcmd_kind kind;
 	char *arg;
 	char *value;     /* raw property value */
 	char *combo_str; /* the substring combos were parsed from */

@@ -1,4 +1,5 @@
 #include "engine.h"
+#include "runtime.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -291,8 +292,14 @@ void mm_engine_run(struct mm_engine *e)
 		if (ev) {
 			int key = e->key_of[ev->code];
 			if (key >= 0) {
-				int eat = mm_engine_event(e, key, ev->pressed,
-							  now_ms);
+				int eat;
+				/* Hint selection supersedes combos. */
+				if (mm_runtime_hint_key(key, ev->pressed)) {
+					mm_engine_tick(e, now_ms);
+					continue;
+				}
+				eat = mm_engine_event(e, key, ev->pressed,
+						      now_ms);
 				if (!eat && e->platform->send_key)
 					e->platform->send_key(ev->code,
 							      ev->pressed);

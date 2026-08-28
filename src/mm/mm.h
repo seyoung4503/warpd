@@ -14,7 +14,7 @@
 
 #define MM_MAX_KEYS 512
 #define MM_KEYSET_WORDS (MM_MAX_KEYS / 64)
-#define MM_MAX_NAME 32
+#define MM_MAX_NAME 64
 
 struct mm_keyset {
 	uint64_t bits[MM_KEYSET_WORDS];

@@ -80,6 +80,11 @@ struct mm_watcher {
 	char variables[MM_MAX_VARS][32];
 	size_t n_vars;
 
+	/* Keys named by any precondition of the current mode's combos:
+	 * pressing one is never "unhandled" (Java's
+	 * partOfPressed/UnpressedComboPreconditionOnly). */
+	struct mm_keyset precond_keys;
+
 	long mode_entry_ms;
 	long last_event_ms;
 	int switching; /* suppress SwitchMode during second pass */

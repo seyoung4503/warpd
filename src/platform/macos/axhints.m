@@ -9,6 +9,8 @@
 
 #include "macos.h"
 
+uint64_t get_time_us();
+
 #define MAX_DEPTH 16
 #define DEDUPE_PX 13.0
 

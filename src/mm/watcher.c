@@ -19,6 +19,8 @@
 
 /* ------------------------------------------------------------- helpers */
 
+static void compute_precond_keys(struct mm_watcher *w);
+
 struct mm_wmode *mm_watcher_find_mode(struct mm_watcher *w, const char *name)
 {
 	for (size_t i = 0; i < w->n_modes; i++)
@@ -391,6 +393,25 @@ void mm_watcher_init(struct mm_watcher *w, struct mm_parse_ctx *ctx,
 	w->default_dur = *default_dur;
 	w->ops = *ops;
 	w->mode = &modes[0];
+	compute_precond_keys(w);
+}
+
+static void compute_precond_keys(struct mm_watcher *w)
+{
+	mm_keyset_clear(&w->precond_keys);
+	for (size_t e = 0; e < w->mode->n_entries; e++)
+		for (size_t a = 0; a < w->mode->entries[e].combos.n; a++) {
+			const struct mm_precondition *pre =
+			    &w->mode->entries[e].combos.v[a].pre;
+			if (pre->has_unpressed)
+				mm_keyset_union(&w->precond_keys,
+						&pre->unpressed);
+			for (size_t g = 0; g < pre->n_pressed; g++)
+				for (size_t s = 0; s < pre->pressed[g].n; s++)
+					mm_keyset_union(
+					    &w->precond_keys,
+					    &pre->pressed[g].sets[s]);
+		}
 }
 
 void mm_watcher_switch_mode(struct mm_watcher *w, const char *name,
@@ -402,6 +423,7 @@ void mm_watcher_switch_mode(struct mm_watcher *w, const char *name,
 		return;
 	}
 	w->mode = mode;
+	compute_precond_keys(w);
 	w->mode_entry_ms = now_ms;
 	w->n_waiting = 0;
 	memset(w->entry_blocked, 0, sizeof w->entry_blocked);
@@ -497,8 +519,12 @@ int mm_watcher_key_event(struct mm_watcher *w, const struct mm_key_event *ev)
 
 	regurgitate_dead(w, &r);
 
-	/* Nothing matched: the preparation is not a prefix of anything. */
-	if (!r.event_in_match) {
+	/* Nothing matched: the preparation is not a prefix of anything —
+	 * unless the key only serves a precondition (e.g. the held
+	 * modifier of "_{leftalt} +c"), which passes through quietly and
+	 * keeps the preparation intact. */
+	if (!r.event_in_match &&
+	    !mm_keyset_has(&w->precond_keys, ev->key)) {
 		mm_prep_clear(&w->prep);
 		if (ev->pressed && !r.eat) {
 			mm_keyset_add(&w->unhandled_pressed, ev->key);
