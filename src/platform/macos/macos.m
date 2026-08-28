@@ -119,6 +119,52 @@ void osx_copy_selection()
 	send_key(osx_input_lookup_code("c", &shifted), 0);
 }
 
+const char *osx_active_app()
+{
+	static char name[256];
+
+	NSRunningApplication *app =
+	    [[NSWorkspace sharedWorkspace] frontmostApplication];
+	if (!app)
+		return NULL;
+
+	NSString *exe = [[app executableURL] lastPathComponent];
+	if (!exe)
+		exe = [app localizedName];
+	if (!exe)
+		return NULL;
+
+	strncpy(name, [exe UTF8String], sizeof name - 1);
+	name[sizeof name - 1] = 0;
+	return name;
+}
+
+void osx_type_text(const char *utf8)
+{
+	NSString *str = [NSString stringWithUTF8String:utf8];
+	if (!str)
+		return;
+
+	/* CGEventKeyboardSetUnicodeString takes UTF-16 units; send in
+	 * chunks so arbitrarily long strings work. */
+	NSUInteger len = [str length];
+	for (NSUInteger i = 0; i < len; i += 16) {
+		NSUInteger n = MIN((NSUInteger)16, len - i);
+		unichar units[16];
+		[str getCharacters:units range:NSMakeRange(i, n)];
+
+		CGEventRef down = CGEventCreateKeyboardEvent(NULL, 0, true);
+		CGEventKeyboardSetUnicodeString(down, n, units);
+		CGEventPost(kCGHIDEventTap, down);
+		CFRelease(down);
+
+		CGEventRef up = CGEventCreateKeyboardEvent(NULL, 0, false);
+		CGEventKeyboardSetUnicodeString(up, n, units);
+		CGEventPost(kCGHIDEventTap, up);
+		CFRelease(up);
+	}
+}
+
 void osx_scroll(int direction)
 {
 	int y = 0;
@@ -186,6 +232,9 @@ static void *mainloop(void *arg)
 		.screen_list = osx_screen_list,
 		.scroll = osx_scroll,
 		.monitor_file = osx_monitor_file,
+		.active_app = osx_active_app,
+		.type_text = osx_type_text,
+		.send_key = send_key,
 	};
 
 	main(&platform);

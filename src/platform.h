@@ -94,6 +94,15 @@ struct platform {
 	* is called.
 	*/
 	void (*commit)();
+
+	/* Optional (mm engine); may be NULL on platforms without support. */
+
+	/* Name of the frontmost application's executable. */
+	const char *(*active_app)();
+	/* Types a UTF-8 string as keyboard input. */
+	void (*type_text)(const char *utf8);
+	/* Sends a synthetic key press/release that bypasses the grab. */
+	void (*send_key)(uint8_t code, int pressed);
 };
 
 void platform_run(int (*main) (struct platform *platform));

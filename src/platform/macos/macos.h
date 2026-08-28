@@ -126,3 +126,5 @@ void osx_input_interrupt();
 void osx_commit();
 
 #endif
+const char *osx_active_app();
+void osx_type_text(const char *utf8);
