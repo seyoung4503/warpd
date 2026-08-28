@@ -42,6 +42,13 @@ struct mm_engine {
 	uint8_t code_of[MM_MAX_KEYS];
 	int key_of[256];
 
+	/* Selective input policy: in idle-mode only the keys the mode's
+	 * combos mention are eaten (and re-injected on a pass verdict);
+	 * everything else flows through the tap untouched. Other modes
+	 * grab the whole keyboard as before. */
+	int grabbing;
+	uint8_t eat_mask[256];
+
 	/* Synthetic auto-repeat for re-injected held keys. */
 	int repeat_code; /* -1: none */
 	long repeat_next_ms;

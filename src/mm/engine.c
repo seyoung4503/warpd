@@ -182,10 +182,76 @@ static void engine_run_command(void *ud, const struct mm_command *cmd,
 	}
 }
 
+/* Marks every platform code a combo move could consume. */
+static void compute_eat_mask(struct mm_engine *e, const struct mm_wmode *mode)
+{
+	const struct mm_keyreg *reg = e->ctx->reg;
+
+	memset(e->eat_mask, 0, sizeof e->eat_mask);
+
+	for (size_t en = 0; en < mode->n_entries; en++)
+		for (size_t a = 0; a < mode->entries[en].combos.n; a++) {
+			const struct mm_combo *c =
+			    &mode->entries[en].combos.v[a];
+			for (size_t s = 0; s < c->n_sets; s++)
+				for (size_t m = 0; m < c->sets[s].n; m++) {
+					const struct mm_move *mv =
+					    &c->sets[s].moves[m];
+					const struct mm_keyset *set = NULL;
+					int invert = 0;
+
+					if (mv->kind == MM_MOVE_WAIT) {
+						if (!mv->wait_eat)
+							continue;
+						if (mv->scope != MM_WAIT_KEYS) {
+							invert = 1;
+						} else {
+							set = &mv->ignored;
+							invert = mv->all_except;
+						}
+					} else {
+						set = &mv->key.keys;
+						invert = mv->key.negated;
+					}
+
+					if (invert) {
+						memset(e->eat_mask, 1,
+						       sizeof e->eat_mask);
+						return;
+					}
+					for (size_t k = 0; k < reg->n; k++)
+						if (mm_keyset_has(set, (int)k) &&
+						    e->code_of[k])
+							e->eat_mask
+							    [e->code_of[k]] = 1;
+				}
+		}
+}
+
+static void apply_input_policy(struct mm_engine *e, const struct mm_wmode *mode)
+{
+	if (!e->platform)
+		return;
+
+	if (!strcmp(mode->name, "idle-mode") &&
+	    e->platform->input_set_eat_mask) {
+		compute_eat_mask(e, mode);
+		e->platform->input_ungrab_keyboard();
+		e->platform->input_set_eat_mask(e->eat_mask);
+		e->grabbing = 0;
+	} else {
+		if (e->platform->input_set_eat_mask)
+			e->platform->input_set_eat_mask(NULL);
+		e->platform->input_grab_keyboard();
+		e->grabbing = 1;
+	}
+}
+
 static void engine_mode_changed(void *ud, const struct mm_wmode *mode)
 {
 	struct mm_engine *e = ((struct engine_ud *)ud)->e;
 
+	apply_input_policy(e, mode);
 	if (e->features.mode_changed)
 		e->features.mode_changed(e->features.ud, mode);
 }
@@ -333,7 +399,7 @@ void mm_engine_run(struct mm_engine *e)
 	long last_ms = get_time_us() / 1000;
 
 	e->running = 1;
-	e->platform->input_grab_keyboard();
+	apply_input_policy(e, e->watcher.mode);
 
 	while (e->running) {
 		struct input_event *ev =
@@ -349,15 +415,23 @@ void mm_engine_run(struct mm_engine *e)
 					mm_engine_tick(e, now_ms);
 					continue;
 				}
+				/* Was this event suppressed at the tap?
+				 * Grab mode eats everything; selective
+				 * mode eats only masked codes. Events
+				 * that flowed through natively must not
+				 * be re-injected. */
+				int suppressed = e->grabbing ||
+						 e->eat_mask[ev->code];
 				eat = mm_engine_event(e, key, ev->pressed,
 						      now_ms);
 				/* Modifiers already passed through the
 				 * tap; re-injecting would double them. */
-				if (!eat && !is_modifier_key(e, key) &&
+				if (suppressed && !eat &&
+				    !is_modifier_key(e, key) &&
 				    e->platform->send_key)
 					e->platform->send_key(ev->code,
 							      ev->pressed);
-			} else if (e->platform->send_key) {
+			} else if (e->grabbing && e->platform->send_key) {
 				/* Unmapped keys pass straight through. */
 				e->platform->send_key(ev->code, ev->pressed);
 			}

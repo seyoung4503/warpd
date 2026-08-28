@@ -9,6 +9,14 @@
 static int grabbed = 0;
 static long grabbed_time;
 
+/*
+ * Selective eating (mm engine): while not grabbed, keys marked in this
+ * mask are eaten synchronously in the callback (and re-injected by the
+ * engine when its verdict is pass); unmarked keys flow through
+ * untouched, so ordinary typing never round-trips.
+ */
+static uint8_t eat_mask[256];
+
 static int input_fds[2];
 static struct input_event *grabbed_keys;
 static size_t grabbed_keys_sz = 0;
@@ -220,7 +228,25 @@ static CGEventRef eventTapCallback(CGEventTapProxy proxy, CGEventType type,
 			return nil;
 		}
 	}
+
+	if (eat_mask[code])
+		return nil;
+
 	return event;
+}
+
+void osx_input_set_eat_mask(const uint8_t *mask)
+{
+	static uint8_t local[256];
+
+	if (mask)
+		memcpy(local, mask, sizeof local);
+	dispatch_sync(dispatch_get_main_queue(), ^{
+		if (mask)
+			memcpy(eat_mask, local, sizeof eat_mask);
+		else
+			memset(eat_mask, 0, sizeof eat_mask);
+	});
 }
 
 /*

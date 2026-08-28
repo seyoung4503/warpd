@@ -110,6 +110,9 @@ struct platform {
 	/* Enumerates actionable UI elements of the frontmost window. */
 	size_t (*ui_elements)(struct ui_element *out, size_t max,
 			      int timeout_ms);
+	/* Selective synchronous eating while ungrabbed: keys marked in the
+	 * 256-entry mask are eaten in the tap callback; NULL clears. */
+	void (*input_set_eat_mask)(const uint8_t *mask);
 };
 
 void platform_run(int (*main) (struct platform *platform));

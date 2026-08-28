@@ -236,6 +236,7 @@ static void *mainloop(void *arg)
 		.type_text = osx_type_text,
 		.send_key = send_key,
 		.ui_elements = osx_ui_elements,
+		.input_set_eat_mask = osx_input_set_eat_mask,
 	};
 
 	main(&platform);
