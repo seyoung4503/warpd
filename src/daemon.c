@@ -68,6 +68,15 @@ void daemon_loop(const char *config_path)
 		} else if (config_input_match(ev, "history_oneshot_key")) {
 			history_hint_mode();
 			continue;
+		} else {
+			/*
+			 * input_wait() returned an event that no activation
+			 * key matches (e.g. under a non-latin input source the
+			 * name lookup can fail). Entering mode_loop with
+			 * mode == MODE_RESERVED busy-spins forever with the
+			 * keyboard grabbed.
+			 */
+			continue;
 		}
 
 		mode_loop(mode, 0, 1);
