@@ -63,6 +63,14 @@ int main(int argc, char **argv)
 	check("starts in idle-mode", !strcmp(w->mode->name, "idle-mode"));
 	check("modes loaded", w->n_modes >= 2);
 
+	/* The behavioural assertions below are for the warpd preset. */
+	if (!strstr(path, "warpd.properties")) {
+		printf("\n%s (%d failure%s)\n",
+		       failures ? "FAILED" : "PASSED", failures,
+		       failures == 1 ? "" : "s");
+		return failures ? 1 : 0;
+	}
+
 	/*
 	 * mousemaster's warpd preset: idle-mode.to.normal-mode is
 	 * "_{leftalt} +c" — hold left-alt, press c.

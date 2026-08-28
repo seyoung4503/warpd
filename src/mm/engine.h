@@ -22,6 +22,11 @@ struct mm_features {
 	void (*stop_wheel)(void *ud, enum mm_dir dir);
 	void (*button)(void *ud, enum mm_button btn, int pressed, int toggle);
 	void (*snap)(void *ud, enum mm_dir dir);
+	void (*grid_shrink)(void *ud, enum mm_dir dir);
+	void (*grid_move)(void *ud, enum mm_dir dir);
+	void (*grid_center)(void *ud);
+	void (*move_to_last_hint)(void *ud);
+	void (*position)(void *ud, enum mm_cmd_kind kind, int delta);
 	void (*hint_key)(void *ud, int key, int select);
 	void (*tick)(void *ud, double delta_seconds);
 	void (*mode_changed)(void *ud, const struct mm_wmode *mode);

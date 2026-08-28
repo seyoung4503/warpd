@@ -568,7 +568,39 @@ static const struct {
     {"snap", MM_CFG_SNAP},
     {"macro", MM_CFG_MACRO},
     {"break-combo-preparation", MM_CFG_BREAK_COMBO_PREPARATION},
+    {"shrink-grid", MM_CFG_SHRINK_GRID},
+    {"move-grid", MM_CFG_MOVE_GRID},
+    {"move-to-grid-center", MM_CFG_MOVE_TO_GRID_CENTER},
+    {"move-to-last-selected-hint", MM_CFG_MOVE_TO_LAST_SELECTED_HINT},
+    {"set-variable", MM_CFG_SET_VARIABLE},
+    {"unset-variable", MM_CFG_UNSET_VARIABLE},
+    {"reset-variables", MM_CFG_RESET_VARIABLES},
 };
+
+/* Kinds written without an argument segment, like break-combo-preparation. */
+static int kind_no_arg(enum mm_cfgcmd_kind kind)
+{
+	return kind == MM_CFG_BREAK_COMBO_PREPARATION ||
+	       kind == MM_CFG_MOVE_TO_GRID_CENTER ||
+	       kind == MM_CFG_MOVE_TO_LAST_SELECTED_HINT ||
+	       kind == MM_CFG_RESET_VARIABLES;
+}
+
+/* <mode>.position-history.<command>=combo */
+static int history_kind_of(const char *subkey)
+{
+	if (!strcmp(subkey, "save-position"))
+		return MM_CFG_SAVE_POSITION;
+	if (!strcmp(subkey, "unsave-position"))
+		return MM_CFG_UNSAVE_POSITION;
+	if (!strcmp(subkey, "clear"))
+		return MM_CFG_CLEAR_POSITIONS;
+	if (!strcmp(subkey, "cycle-next"))
+		return MM_CFG_CYCLE_NEXT_POSITION;
+	if (!strcmp(subkey, "cycle-previous"))
+		return MM_CFG_CYCLE_PREVIOUS_POSITION;
+	return -1;
+}
 
 static int cmd_kind_of(const char *section)
 {
@@ -580,8 +612,7 @@ static int cmd_kind_of(const char *section)
 
 /* Sections whose sub-key-less form must be a property reference. */
 static const char *const strict_ref_sections[] = {
-    "mouse", "wheel",	  "grid",       "hint",	    "indicator",
-    "zoom",  "hide-cursor", "shrink-grid", "move-grid", "position-history",
+    "mouse", "wheel", "grid", "hint", "indicator", "zoom", "hide-cursor",
 };
 
 static int is_strict_ref_section(const char *section)
@@ -897,6 +928,8 @@ static int valid_arg(enum mm_cfgcmd_kind kind, const char *arg)
 	case MM_CFG_START_WHEEL:
 	case MM_CFG_STOP_WHEEL:
 	case MM_CFG_SNAP:
+	case MM_CFG_SHRINK_GRID:
+	case MM_CFG_MOVE_GRID:
 		return !strcmp(arg, "up") || !strcmp(arg, "down") ||
 		       !strcmp(arg, "left") || !strcmp(arg, "right");
 	default:
@@ -1023,7 +1056,7 @@ static int parse_mode_line(struct parser *p, const char *key, const char *val)
 	} else if (cmd_kind_of(section) >= 0) {
 		enum mm_cfgcmd_kind kind = (enum mm_cfgcmd_kind)cmd_kind_of(section);
 
-		if (kind == MM_CFG_BREAK_COMBO_PREPARATION) {
+		if (kind_no_arg(kind)) {
 			if (nsegs > 2) {
 				rc = fail(p->err, p->errsz,
 					  "Invalid property key %s", key);
@@ -1048,6 +1081,11 @@ static int parse_mode_line(struct parser *p, const char *key, const char *val)
 		    check_mode_reference(p, key, segs[2]) < 0)
 			goto out;
 		rc = add_cmd(p, mi, key, kind, segs[2], val);
+	} else if (!strcmp(section, "position-history") && nsegs == 3 &&
+		   history_kind_of(segs[2]) >= 0) {
+		rc = add_cmd(p, mi, key,
+			     (enum mm_cfgcmd_kind)history_kind_of(segs[2]),
+			     section, val);
 	} else {
 		/* Opaque per-section property bag. */
 		if (nsegs == 2 && is_strict_ref_section(section)) {

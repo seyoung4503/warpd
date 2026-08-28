@@ -124,6 +124,29 @@ static void engine_run_command(void *ud, const struct mm_command *cmd,
 		if (f->snap)
 			f->snap(f->ud, cmd->dir);
 		break;
+	case MM_CMD_SHRINK_GRID:
+		if (f->grid_shrink)
+			f->grid_shrink(f->ud, cmd->dir);
+		break;
+	case MM_CMD_MOVE_GRID:
+		if (f->grid_move)
+			f->grid_move(f->ud, cmd->dir);
+		break;
+	case MM_CMD_MOVE_TO_GRID_CENTER:
+		if (f->grid_center)
+			f->grid_center(f->ud);
+		break;
+	case MM_CMD_MOVE_TO_LAST_SELECTED_HINT:
+		if (f->move_to_last_hint)
+			f->move_to_last_hint(f->ud);
+		break;
+	case MM_CMD_POSITION_SAVE:
+	case MM_CMD_POSITION_UNSAVE:
+	case MM_CMD_POSITION_CLEAR:
+	case MM_CMD_POSITION_CYCLE:
+		if (f->position)
+			f->position(f->ud, cmd->kind, cmd->cycle_delta);
+		break;
 	case MM_CMD_MACRO:
 		mm_engine_run_macro(e, &cmd->macro, match);
 		break;

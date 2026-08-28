@@ -15,6 +15,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/stat.h>
 
 uint64_t get_time_us();
 
@@ -42,9 +43,32 @@ struct mm_runtime {
 
 	long mode_entry_ms;
 	const struct mm_mode *cfg_mode; /* config mode mirroring watcher's */
+
+	/* Recursive grid */
+	int grid_active;
+	double gx, gy, gw, gh;
+	char grid_color[16];
+
+	/* Position history */
+	struct {
+		int x, y;
+	} history[64];
+	size_t n_history;
+	int history_index;
+
+	double last_hint_x, last_hint_y;
+	int have_last_hint;
+
+	/* Live reload */
+	char config_path[1024];
+	long config_mtime;
+	double reload_check_acc;
 };
 
 static struct mm_runtime rt;
+
+static long file_mtime(const char *path);
+static void runtime_reload(struct mm_runtime *r);
 
 /* ------------------------------------------------------------- helpers */
 
@@ -129,6 +153,48 @@ static int build_command(struct mm_runtime *r, const struct mm_cmd *src,
 		break;
 	case MM_CFG_BREAK_COMBO_PREPARATION:
 		dst->kind = MM_CMD_BREAK_PREP;
+		break;
+	case MM_CFG_SHRINK_GRID:
+		dst->kind = MM_CMD_SHRINK_GRID;
+		dst->dir = dir_of(src->arg);
+		break;
+	case MM_CFG_MOVE_GRID:
+		dst->kind = MM_CMD_MOVE_GRID;
+		dst->dir = dir_of(src->arg);
+		break;
+	case MM_CFG_MOVE_TO_GRID_CENTER:
+		dst->kind = MM_CMD_MOVE_TO_GRID_CENTER;
+		break;
+	case MM_CFG_MOVE_TO_LAST_SELECTED_HINT:
+		dst->kind = MM_CMD_MOVE_TO_LAST_SELECTED_HINT;
+		break;
+	case MM_CFG_SET_VARIABLE:
+		dst->kind = MM_CMD_SET_VARIABLE;
+		dst->name = strdup(src->arg);
+		break;
+	case MM_CFG_UNSET_VARIABLE:
+		dst->kind = MM_CMD_UNSET_VARIABLE;
+		dst->name = strdup(src->arg);
+		break;
+	case MM_CFG_RESET_VARIABLES:
+		dst->kind = MM_CMD_RESET_VARIABLES;
+		break;
+	case MM_CFG_SAVE_POSITION:
+		dst->kind = MM_CMD_POSITION_SAVE;
+		break;
+	case MM_CFG_UNSAVE_POSITION:
+		dst->kind = MM_CMD_POSITION_UNSAVE;
+		break;
+	case MM_CFG_CLEAR_POSITIONS:
+		dst->kind = MM_CMD_POSITION_CLEAR;
+		break;
+	case MM_CFG_CYCLE_NEXT_POSITION:
+		dst->kind = MM_CMD_POSITION_CYCLE;
+		dst->cycle_delta = 1;
+		break;
+	case MM_CFG_CYCLE_PREVIOUS_POSITION:
+		dst->kind = MM_CMD_POSITION_CYCLE;
+		dst->cycle_delta = -1;
 		break;
 	case MM_CFG_MACRO: {
 		char payload[1024];
@@ -297,6 +363,201 @@ static void feat_snap(void *ud, enum mm_dir dir)
 	r->platform->mouse_move(scr, x, y);
 }
 
+/* ---------------------------------------------------------------- grid */
+
+static void grid_hide(struct mm_runtime *r)
+{
+	screen_t scr;
+
+	if (!r->grid_active)
+		return;
+	r->platform->mouse_get_position(&scr, NULL, NULL);
+	r->platform->screen_clear(scr);
+	r->platform->commit();
+	r->grid_active = 0;
+}
+
+static void grid_draw(struct mm_runtime *r)
+{
+	screen_t scr;
+	int t = 2;
+	int x = (int)r->gx, y = (int)r->gy, w = (int)r->gw, h = (int)r->gh;
+
+	r->platform->mouse_get_position(&scr, NULL, NULL);
+	r->platform->screen_clear(scr);
+	/* Border */
+	r->platform->screen_draw_box(scr, x, y, w, t, r->grid_color);
+	r->platform->screen_draw_box(scr, x, y + h - t, w, t, r->grid_color);
+	r->platform->screen_draw_box(scr, x, y, t, h, r->grid_color);
+	r->platform->screen_draw_box(scr, x + w - t, y, t, h, r->grid_color);
+	/* 2x2 crosshair */
+	r->platform->screen_draw_box(scr, x, y + h / 2 - t / 2, w, t,
+				     r->grid_color);
+	r->platform->screen_draw_box(scr, x + w / 2 - t / 2, y, t, h,
+				     r->grid_color);
+	r->platform->commit();
+}
+
+static void grid_cursor(struct mm_runtime *r)
+{
+	screen_t scr;
+
+	r->platform->mouse_get_position(&scr, NULL, NULL);
+	r->platform->mouse_move(scr, (int)(r->gx + r->gw / 2),
+				(int)(r->gy + r->gh / 2));
+}
+
+static void grid_show(struct mm_runtime *r, const struct mm_mode *mode)
+{
+	screen_t scr;
+	int w, h;
+	const char *color = bag_str(mode, "grid", "line-color");
+
+	r->platform->mouse_get_position(&scr, NULL, NULL);
+	r->platform->screen_get_dimensions(scr, &w, &h);
+	r->gx = 0;
+	r->gy = 0;
+	r->gw = w;
+	r->gh = h;
+	snprintf(r->grid_color, sizeof r->grid_color, "%s",
+		 color ? color : "#FF0000");
+	r->grid_active = 1;
+	grid_draw(r);
+	grid_cursor(r);
+}
+
+static void feat_grid_shrink(void *ud, enum mm_dir dir)
+{
+	struct mm_runtime *r = ud;
+
+	if (!r->grid_active)
+		return;
+	switch (dir) {
+	case MM_DIR_UP:
+		r->gh /= 2;
+		break;
+	case MM_DIR_DOWN:
+		r->gy += r->gh / 2;
+		r->gh /= 2;
+		break;
+	case MM_DIR_LEFT:
+		r->gw /= 2;
+		break;
+	case MM_DIR_RIGHT:
+		r->gx += r->gw / 2;
+		r->gw /= 2;
+		break;
+	}
+	grid_draw(r);
+	grid_cursor(r);
+}
+
+static void feat_grid_move(void *ud, enum mm_dir dir)
+{
+	struct mm_runtime *r = ud;
+	screen_t scr;
+	int sw, sh;
+
+	if (!r->grid_active)
+		return;
+	r->platform->mouse_get_position(&scr, NULL, NULL);
+	r->platform->screen_get_dimensions(scr, &sw, &sh);
+	switch (dir) {
+	case MM_DIR_UP:
+		r->gy -= r->gh;
+		break;
+	case MM_DIR_DOWN:
+		r->gy += r->gh;
+		break;
+	case MM_DIR_LEFT:
+		r->gx -= r->gw;
+		break;
+	case MM_DIR_RIGHT:
+		r->gx += r->gw;
+		break;
+	}
+	if (r->gx < 0)
+		r->gx = 0;
+	if (r->gy < 0)
+		r->gy = 0;
+	if (r->gx + r->gw > sw)
+		r->gx = sw - r->gw;
+	if (r->gy + r->gh > sh)
+		r->gy = sh - r->gh;
+	grid_draw(r);
+	grid_cursor(r);
+}
+
+static void feat_grid_center(void *ud)
+{
+	struct mm_runtime *r = ud;
+
+	if (r->grid_active)
+		grid_cursor(r);
+}
+
+static void feat_move_to_last_hint(void *ud)
+{
+	struct mm_runtime *r = ud;
+	screen_t scr;
+
+	if (!r->have_last_hint)
+		return;
+	r->platform->mouse_get_position(&scr, NULL, NULL);
+	r->platform->mouse_move(scr, (int)r->last_hint_x,
+				(int)r->last_hint_y);
+}
+
+/* ---------------------------------------------------------- history */
+
+static void feat_position(void *ud, enum mm_cmd_kind kind, int delta)
+{
+	struct mm_runtime *r = ud;
+	screen_t scr;
+	int x, y;
+
+	r->platform->mouse_get_position(&scr, &x, &y);
+
+	switch (kind) {
+	case MM_CMD_POSITION_SAVE:
+		for (size_t i = 0; i < r->n_history; i++)
+			if (r->history[i].x == x && r->history[i].y == y)
+				return;
+		if (r->n_history <
+		    sizeof r->history / sizeof r->history[0]) {
+			r->history[r->n_history].x = x;
+			r->history[r->n_history].y = y;
+			r->n_history++;
+		}
+		break;
+	case MM_CMD_POSITION_UNSAVE:
+		for (size_t i = 0; i < r->n_history; i++)
+			if (r->history[i].x == x && r->history[i].y == y) {
+				memmove(&r->history[i], &r->history[i + 1],
+					(r->n_history - i - 1) *
+					    sizeof r->history[0]);
+				r->n_history--;
+				return;
+			}
+		break;
+	case MM_CMD_POSITION_CLEAR:
+		r->n_history = 0;
+		r->history_index = 0;
+		break;
+	case MM_CMD_POSITION_CYCLE:
+		if (!r->n_history)
+			return;
+		r->history_index =
+		    (r->history_index + delta + (int)r->n_history) %
+		    (int)r->n_history;
+		r->platform->mouse_move(scr, r->history[r->history_index].x,
+					r->history[r->history_index].y);
+		break;
+	default:
+		break;
+	}
+}
+
 /* --------------------------------------------------------------- hints */
 
 static void hint_hide(struct mm_runtime *r)
@@ -452,6 +713,9 @@ static int hint_key(struct mm_runtime *r, int key, int pressed)
 		r->platform->mouse_move(scr,
 					(int)r->mesh.hints[selected].cx,
 					(int)r->mesh.hints[selected].cy);
+		r->last_hint_x = r->mesh.hints[selected].cx;
+		r->last_hint_y = r->mesh.hints[selected].cy;
+		r->have_last_hint = 1;
 		hint_hide(r);
 		if (r->hint_next_mode[0])
 			mm_watcher_switch_mode(&r->engine.watcher,
@@ -487,6 +751,12 @@ static void feat_mode_changed(void *ud, const struct mm_wmode *wmode)
 		hint_show(r, mode);
 	else
 		hint_hide(r);
+
+	const struct mm_bag *grid_bag = mm_mode_bag(mode, "grid");
+	if (grid_bag && grid_bag->n && !r->mesh_active)
+		grid_show(r, mode);
+	else
+		grid_hide(r);
 }
 
 static void feat_tick(void *ud, double delta)
@@ -523,6 +793,18 @@ static void feat_tick(void *ud, double delta)
 		r->wheel_acc_x += 1;
 	}
 
+	/* Live reload: poll the config file's mtime. */
+	r->reload_check_acc += delta;
+	if (r->reload_check_acc >= 2.0) {
+		r->reload_check_acc = 0;
+		long mt = file_mtime(r->config_path);
+		if (mt > 0 && mt != r->config_mtime) {
+			r->config_mtime = mt;
+			runtime_reload(r);
+			return;
+		}
+	}
+
 	/* Mode timeout. */
 	const struct mm_wmode *wm = r->engine.watcher.mode;
 	if (wm && wm->timeout_ms > 0) {
@@ -538,6 +820,66 @@ static void feat_tick(void *ud, double delta)
 	}
 }
 
+/* ------------------------------------------------------------- reload */
+
+static long file_mtime(const char *path)
+{
+	struct stat st;
+	return stat(path, &st) == 0 ? (long)st.st_mtime : -1;
+}
+
+static void wmodes_free(struct mm_wmode *modes, size_t n)
+{
+	for (size_t i = 0; i < n; i++)
+		for (size_t e = 0; e < modes[i].n_entries; e++) {
+			mm_combolist_free(&modes[i].entries[e].combos);
+			for (size_t c = 0; c < modes[i].entries[e].n_cmds; c++)
+				mm_command_free(&modes[i].entries[e].cmds[c]);
+			free(modes[i].entries[e].cmds);
+		}
+	free(modes);
+}
+
+/*
+ * Re-reads the configuration; the running engine keeps the old one when
+ * the new file fails to parse (mousemaster's reload semantics). On
+ * success the whole engine object graph is rebuilt and the watcher
+ * restarts in idle-mode; only the platform layer is long-lived.
+ */
+static void runtime_reload(struct mm_runtime *r)
+{
+	char err[256];
+	struct mm_config fresh;
+	struct mm_duration default_dur = {0, -1};
+
+	if (mm_config_parse_file(r->config_path, &fresh, err, sizeof err) <
+	    0) {
+		fprintf(stderr, "mm: reload failed, keeping old config: %s\n",
+			err);
+		return;
+	}
+
+	hint_hide(r);
+	grid_hide(r);
+	wmodes_free(r->wmodes, r->n_wmodes);
+	mm_config_free(&r->cfg);
+	r->cfg = fresh;
+	if (r->cfg.default_move_duration.min_ms >= 0)
+		default_dur = r->cfg.default_move_duration;
+	build_wmodes(r);
+
+	struct mm_watcher_ops ops = r->engine.watcher.ops;
+	mm_watcher_init(&r->engine.watcher, &r->ctx, r->wmodes, r->n_wmodes,
+			&default_dur, &ops);
+	for (size_t i = 0; i < r->cfg.n_initially_pressed; i++)
+		mm_keyset_add(&r->engine.watcher.virtual_pressed,
+			      r->cfg.initially_pressed[i]);
+	if (mm_watcher_find_mode(&r->engine.watcher, "idle-mode"))
+		mm_watcher_switch_mode(&r->engine.watcher, "idle-mode",
+				       (long)(get_time_us() / 1000));
+	printf("mm: configuration reloaded (%zu modes)\n", r->n_wmodes);
+}
+
 /* ------------------------------------------------------------------ run */
 
 int mm_runtime_load(struct platform *platform, const char *config_path)
@@ -547,6 +889,8 @@ int mm_runtime_load(struct platform *platform, const char *config_path)
 
 	memset(&rt, 0, sizeof rt);
 	rt.platform = platform;
+	snprintf(rt.config_path, sizeof rt.config_path, "%s", config_path);
+	rt.config_mtime = file_mtime(config_path);
 
 	if (mm_config_parse_file(config_path, &rt.cfg, err, sizeof err) < 0) {
 		fprintf(stderr, "mm: %s: %s\n", config_path, err);
@@ -575,6 +919,11 @@ int mm_runtime_load(struct platform *platform, const char *config_path)
 	    .stop_wheel = feat_stop_wheel,
 	    .button = feat_button,
 	    .snap = feat_snap,
+	    .grid_shrink = feat_grid_shrink,
+	    .grid_move = feat_grid_move,
+	    .grid_center = feat_grid_center,
+	    .move_to_last_hint = feat_move_to_last_hint,
+	    .position = feat_position,
 	    .tick = feat_tick,
 	    .mode_changed = feat_mode_changed,
 	};
