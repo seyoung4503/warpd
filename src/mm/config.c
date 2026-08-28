@@ -140,6 +140,7 @@ static int split_plines(char **lines, size_t n, struct pline **out,
 				    lines[i]);
 		v[i].key = trim_dup(lines[i], eq - lines[i]);
 		v[i].val = trim_dup(eq + 1, strlen(eq + 1));
+		(*nout)++;
 		if (!v[i].key[0])
 			return fail(err, errsz,
 				    "Invalid property %s: property key cannot be blank",
@@ -148,7 +149,6 @@ static int split_plines(char **lines, size_t n, struct pline **out,
 			return fail(err, errsz,
 				    "Invalid property %s: property value cannot be blank",
 				    lines[i]);
-		(*nout)++;
 		for (size_t j = 0; j < i; j++)
 			if (!strcmp(v[j].key, v[i].key))
 				return fail(err, errsz,
@@ -356,13 +356,15 @@ static int resolve_alias(struct mm_config *cfg, struct rawalias *defs,
 	 * itself is pushed last.
 	 */
 	out = push_alias(&cfg->aliases, def->name);
-	strcpy(tokens = xstrdup(def->tokens), def->tokens);
+	tokens = xstrdup(def->tokens);
 	for (tok = strtok_r(tokens, " \t", &save); tok;
 	     tok = strtok_r(NULL, " \t", &save)) {
 		struct mm_alias *sub = mm_alias_lookup(&cfg->aliases, tok);
 
 		if (sub && sub != out) {
-			for (size_t i = 0; i < sub->n_members; i++) {
+			for (size_t i = 0; i < sub->n_members &&
+					   out->n_members < MM_MAX_KEYS;
+			     i++) {
 				mm_keyset_add(&out->keys, sub->members[i]);
 				out->members[out->n_members++] =
 				    sub->members[i];
@@ -370,8 +372,10 @@ static int resolve_alias(struct mm_config *cfg, struct rawalias *defs,
 			continue;
 		}
 		int key = mm_key_lookup(&cfg->reg, tok);
-		mm_keyset_add(&out->keys, key);
-		out->members[out->n_members++] = key;
+		if (out->n_members < MM_MAX_KEYS) {
+			mm_keyset_add(&out->keys, key);
+			out->members[out->n_members++] = key;
+		}
 	}
 	free(tokens);
 
@@ -653,8 +657,6 @@ static int try_prop_reference(struct mm_config *cfg, size_t mi,
 		return 0;
 
 	dot = strchr(val, '.');
-	if (dot != val + (strlen(val) - strlen(suffix)))
-		return 0;
 
 	char *parent = trim_dup(val, dot - val);
 
@@ -670,12 +672,6 @@ static int try_prop_reference(struct mm_config *cfg, size_t mi,
 	m->refs[m->n_refs].parent = parent;
 	m->n_refs++;
 	return 1;
-}
-
-static void mode_ref_track(struct mm_config *cfg, const char *name)
-{
-	(void)cfg;
-	(void)name;
 }
 
 struct parser {
@@ -963,12 +959,15 @@ static int parse_mode_line(struct parser *p, const char *key, const char *val)
 		goto out;
 	}
 
-	rc = try_prop_reference(cfg, mi, key, section, val, p->err, p->errsz);
-	if (rc < 0)
-		goto out;
-	if (rc == 1) {
-		rc = 0;
-		goto out;
+	if (nsegs == 2) {
+		rc = try_prop_reference(cfg, mi, key, section, val, p->err,
+					p->errsz);
+		if (rc < 0)
+			goto out;
+		if (rc == 1) {
+			rc = 0;
+			goto out;
+		}
 	}
 	rc = -1;
 	m = &cfg->modes[mi];
@@ -1187,9 +1186,14 @@ static int resolve_extends(struct mm_config *cfg, char *err, size_t errsz)
 		props = realloc(props, (nprops + 1) * sizeof(char *));
 		props[nprops++] = xstrdup(cmd_kinds[i].name);
 	}
-	for (size_t i = 0; i < cfg->n_modes; i++)
-		for (size_t j = 0; j < cfg->modes[i].n_bags; j++) {
-			const char *s = cfg->modes[i].bags[j].section;
+	for (size_t i = 0; i < cfg->n_modes; i++) {
+		const struct mm_mode *m = &cfg->modes[i];
+
+		/* Bag sections and referenced-only properties. */
+		for (size_t j = 0; j < m->n_bags + m->n_refs; j++) {
+			const char *s = j < m->n_bags
+					    ? m->bags[j].section
+					    : m->refs[j - m->n_bags].prop;
 			size_t k;
 
 			for (k = 0; k < nprops; k++)
@@ -1201,6 +1205,7 @@ static int resolve_extends(struct mm_config *cfg, char *err, size_t errsz)
 				props[nprops++] = xstrdup(s);
 			}
 		}
+	}
 
 	size_t nnodes = cfg->n_modes * nprops;
 	int *indeg = calloc(nnodes, sizeof(int));
@@ -1528,7 +1533,6 @@ static int parse_config(struct mm_config *cfg, char **logical, size_t nlogical,
 	cfg->default_move_duration.min_ms = 0;
 	cfg->default_move_duration.max_ms = -1;
 	preload_keys(&cfg->reg);
-	mode_ref_track(cfg, NULL);
 
 	rc = split_plines(logical, nlogical, &lines, &nlines, err, errsz);
 	if (rc == 0)
