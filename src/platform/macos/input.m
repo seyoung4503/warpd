@@ -16,6 +16,7 @@ static size_t grabbed_keys_sz = 0;
 static uint8_t passthrough_keys[256] = {0};
 
 static CFMachPortRef tap;
+static CFRunLoopSourceRef tap_source;
 
 uint8_t active_mods = 0;
 pthread_mutex_t keymap_mtx = PTHREAD_MUTEX_INITIALIZER;
@@ -88,9 +89,16 @@ static CGEventRef eventTapCallback(CGEventTapProxy proxy, CGEventType type,
 	static uint8_t keymods[256] = {0}; /* Mods active at key down time. */
 	static long pressed_timestamps[256];
 
-	/* macOS will timeout the event tap, so we have to re-enable it :/ */
-	if (type == kCGEventTapDisabledByTimeout) {
-		CGEventTapEnable(tap, true);
+	/*
+	 * macOS disables the tap on timeout, and also when accessibility
+	 * permission is pulled out from under us. Only re-enable it while
+	 * still trusted: resurrecting a tap without permission wedges
+	 * keyboard event delivery system-wide.
+	 */
+	if (type == kCGEventTapDisabledByTimeout ||
+	    type == kCGEventTapDisabledByUserInput) {
+		if (AXIsProcessTrusted())
+			CGEventTapEnable(tap, true);
 		return event;
 	}
 
@@ -461,6 +469,70 @@ static void update_keymap()
 	pthread_mutex_unlock(&keymap_mtx);
 }
 
+static int create_tap()
+{
+	tap = CGEventTapCreate(kCGSessionEventTap, kCGHeadInsertEventTap, 0,
+			       kCGEventMaskForAllEvents, eventTapCallback, NULL);
+	if (!tap)
+		return -1;
+
+	tap_source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0);
+	CFRunLoopAddSource(CFRunLoopGetMain(), tap_source, kCFRunLoopCommonModes);
+	CGEventTapEnable(tap, true);
+
+	return 0;
+}
+
+static void destroy_tap()
+{
+	if (!tap)
+		return;
+
+	CGEventTapEnable(tap, false);
+	CFRunLoopRemoveSource(CFRunLoopGetMain(), tap_source, kCFRunLoopCommonModes);
+	CFRelease(tap_source);
+	CFMachPortInvalidate(tap);
+	CFRelease(tap);
+	tap_source = NULL;
+	tap = NULL;
+}
+
+/*
+ * If accessibility permission is revoked while the tap is installed, the
+ * system keeps routing keyboard events into it and every keystroke stalls
+ * on its delivery timeout, freezing all input but the mouse. Tear the tap
+ * down the moment permission disappears, and come back when it returns.
+ * Runs on the main runloop, like the tap callback.
+ */
+static void check_permission()
+{
+	if (AXIsProcessTrusted()) {
+		if (!tap && create_tap() == 0)
+			fprintf(stderr, "warpd: accessibility permission restored, keyboard tap re-established\n");
+		return;
+	}
+
+	if (tap) {
+		grabbed = 0;
+		destroy_tap();
+		fprintf(stderr, "warpd: accessibility permission revoked, keyboard tap released\n");
+		osx_input_interrupt();
+	}
+}
+
+static void permission_timer_cb(CFRunLoopTimerRef timer, void *info)
+{
+	check_permission();
+}
+
+static void permission_notification_cb(CFNotificationCenterRef center,
+				       void *observer, CFNotificationName name,
+				       const void *object,
+				       CFDictionaryRef user_info)
+{
+	check_permission();
+}
+
 /* Called by the main thread to set up event stream. */
 void macos_init_input()
 {
@@ -470,34 +542,30 @@ void macos_init_input()
 
 	if (!access) {
 		printf("Waiting for accessibility permissions\n");
-		tap = nil;
-		while (!tap) {
-			tap = CGEventTapCreate(kCGSessionEventTap, kCGHeadInsertEventTap, 0,
-					     kCGEventMaskForAllEvents, eventTapCallback, NULL);
+		while (create_tap() < 0)
 			usleep(100000);
-		}
 		printf("Accessibility permission granted, proceeding\n");
-	} else {
-		tap = CGEventTapCreate(kCGSessionEventTap, kCGHeadInsertEventTap, 0,
-				     kCGEventMaskForAllEvents, eventTapCallback, NULL);
-	}
-
-
-	if (!tap) {
+	} else if (create_tap() < 0) {
 		fprintf(stderr,
 			"Failed to create event tap, make sure warpd is "
 			"whitelisted as an accessibility feature.\n");
 		exit(-1);
 	}
 
-	CFRunLoopSourceRef runLoopSource =
-	    CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0);
+	/*
+	 * Watch for permission revocation: the distributed notification
+	 * fires when the accessibility (TCC) database changes, and the
+	 * timer is a fallback since that notification is undocumented.
+	 */
+	CFNotificationCenterAddObserver(
+	    CFNotificationCenterGetDistributedCenter(), NULL,
+	    permission_notification_cb, CFSTR("com.apple.accessibility.api"),
+	    NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
 
-	CFRunLoopAddSource(CFRunLoopGetCurrent(), runLoopSource,
-			   kCFRunLoopCommonModes);
-
-
-	CGEventTapEnable(tap, true);
+	CFRunLoopTimerRef perm_timer = CFRunLoopTimerCreate(
+	    kCFAllocatorDefault, CFAbsoluteTimeGetCurrent() + 2.0, 2.0, 0, 0,
+	    permission_timer_cb, NULL);
+	CFRunLoopAddTimer(CFRunLoopGetMain(), perm_timer, kCFRunLoopCommonModes);
 
 	CFNotificationCenterAddObserver(
 	    CFNotificationCenterGetLocalCenter(), NULL, update_keymap,
