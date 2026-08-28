@@ -1110,6 +1110,9 @@ int mm_runtime_run(struct platform *platform, const char *config_path)
 {
 	if (mm_runtime_load(platform, config_path) < 0)
 		return -1;
+	/* warpd's hint renderer needs one-time colors/font setup. */
+	if (platform->init_hint)
+		platform->init_hint("#1c1c1eff", "#a1aba7ff", 4, "Arial");
 	mm_engine_run(&rt.engine);
 	return 0;
 }
