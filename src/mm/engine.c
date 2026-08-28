@@ -39,6 +39,28 @@ static const char *warpd_name(const char *mm_name)
 	return mm_name;
 }
 
+/*
+ * Modifier keys pass through the grab natively (the tap never eats
+ * flagsChanged events — eating them desyncs the system modifier state
+ * and breaks IME language switching), so the engine must never
+ * re-inject or repeat them.
+ */
+static int is_modifier_key(const struct mm_engine *e, int key)
+{
+	static const char *const names[] = {
+	    "leftshift", "rightshift", "leftctrl", "rightctrl",
+	    "leftalt",   "rightalt",   "leftwin",  "rightwin",
+	};
+	const char *name = mm_key_name(e->ctx->reg, key);
+
+	if (!name)
+		return 0;
+	for (size_t i = 0; i < sizeof names / sizeof *names; i++)
+		if (!strcmp(name, names[i]))
+			return 1;
+	return 0;
+}
+
 static void build_key_map(struct mm_engine *e)
 {
 	const struct mm_keyreg *reg = e->ctx->reg;
@@ -71,6 +93,11 @@ static void engine_send_key(void *ud, int key, int pressed)
 {
 	struct mm_engine *e = ((struct engine_ud *)ud)->e;
 	uint8_t code = e->code_of[key];
+
+	/* Modifiers are never suppressed by the tap, so a regurgitation
+	 * of one must not inject a synthetic duplicate. */
+	if (is_modifier_key(e, key))
+		return;
 
 	if (code && e->platform && e->platform->send_key)
 		e->platform->send_key(code, pressed);
@@ -324,7 +351,10 @@ void mm_engine_run(struct mm_engine *e)
 				}
 				eat = mm_engine_event(e, key, ev->pressed,
 						      now_ms);
-				if (!eat && e->platform->send_key)
+				/* Modifiers already passed through the
+				 * tap; re-injecting would double them. */
+				if (!eat && !is_modifier_key(e, key) &&
+				    e->platform->send_key)
 					e->platform->send_key(ev->code,
 							      ev->pressed);
 			} else if (e->platform->send_key) {

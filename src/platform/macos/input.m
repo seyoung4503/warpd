@@ -197,6 +197,15 @@ static CGEventRef eventTapCallback(CGEventTapProxy proxy, CGEventType type,
 
 	write_message(input_fds[1], &ev, sizeof ev);
 
+	/*
+	 * Modifier events always pass through to the OS, even while
+	 * grabbed: eating a flagsChanged and re-posting a synthetic one
+	 * desyncs the system modifier state (stuck shift, broken IME
+	 * language switching). The engine still sees them via the pipe.
+	 */
+	if (type == kCGEventFlagsChanged)
+		return event;
+
 	for (i = 0; i < grabbed_keys_sz; i++)
 		if (grabbed_keys[i].code == code &&
 		    grabbed_keys[i].mods == active_mods) {
@@ -271,9 +280,22 @@ static void _send_key(uint8_t code, int pressed)
 	passthrough_keys[code]++;
 	CGEventRef ev = CGEventCreateKeyboardEvent(NULL, code - 1, pressed);
 
-	/* quartz inspects the event flags instead of maintaining its own state */
-	if (command_down)
-		CGEventSetFlags(ev, kCGEventFlagMaskCommand);
+	/*
+	 * Quartz inspects the event flags instead of maintaining its own
+	 * state: carry the live physical modifiers so shift+key typed
+	 * through the relay still produces the shifted character.
+	 */
+	CGEventFlags flags = 0;
+	if (command_down || (active_mods & PLATFORM_MOD_META))
+		flags |= kCGEventFlagMaskCommand;
+	if (active_mods & PLATFORM_MOD_SHIFT)
+		flags |= kCGEventFlagMaskShift;
+	if (active_mods & PLATFORM_MOD_CONTROL)
+		flags |= kCGEventFlagMaskControl;
+	if (active_mods & PLATFORM_MOD_ALT)
+		flags |= kCGEventFlagMaskAlternate;
+	if (flags)
+		CGEventSetFlags(ev, flags);
 
 	CGEventPost(kCGHIDEventTap, ev);
 	CFRelease(ev);
