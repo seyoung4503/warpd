@@ -233,7 +233,7 @@ static int build_wmodes(struct mm_runtime *r)
 			snprintf(dst->after_unhandled,
 				 sizeof dst->after_unhandled, "%s",
 				 src->mode_after_unhandled_key_press);
-		if (src->timeout.enabled == 1 && src->timeout.ms > 0 &&
+		if (src->timeout.enabled != 0 && src->timeout.ms > 0 &&
 		    src->timeout.mode) {
 			dst->timeout_ms = src->timeout.ms;
 			snprintf(dst->timeout_mode, sizeof dst->timeout_mode,
@@ -241,6 +241,7 @@ static int build_wmodes(struct mm_runtime *r)
 			dst->timeout_only_if_idle =
 			    src->timeout.only_if_idle == 1;
 		}
+		dst->push_to_history = src->push_mode_to_history_stack == 1;
 
 		for (size_t c = 0; c < src->n_cmds; c++) {
 			const struct mm_cmd *cmd = &src->cmds[c];
@@ -759,14 +760,14 @@ static void feat_mode_changed(void *ud, const struct mm_wmode *wmode)
 		grid_hide(r);
 }
 
-static void feat_tick(void *ud, double delta)
+static void feat_tick(void *ud, double delta, long now_ms)
 {
 	struct mm_runtime *r = ud;
 	int dx, dy;
 	double wdx, wdy;
 
 	mm_motion_update(&r->motion, delta, &dx, &dy);
-	if (dx || dy) {
+	if ((dx || dy) && r->platform) {
 		screen_t scr;
 		int x, y;
 		r->platform->mouse_get_position(&scr, &x, &y);
@@ -774,6 +775,8 @@ static void feat_tick(void *ud, double delta)
 	}
 
 	mm_wheel_update(&r->wheel, delta, &wdx, &wdy);
+	if (!r->platform)
+		goto builtins;
 	r->wheel_acc_x += wdx;
 	r->wheel_acc_y += wdy;
 	while (r->wheel_acc_y >= 1) {
@@ -795,7 +798,7 @@ static void feat_tick(void *ud, double delta)
 
 	/* Live reload: poll the config file's mtime. */
 	r->reload_check_acc += delta;
-	if (r->reload_check_acc >= 2.0) {
+	if (r->platform && r->reload_check_acc >= 2.0) {
 		r->reload_check_acc = 0;
 		long mt = file_mtime(r->config_path);
 		if (mt > 0 && mt != r->config_mtime) {
@@ -805,18 +808,35 @@ static void feat_tick(void *ud, double delta)
 		}
 	}
 
-	/* Mode timeout. */
-	const struct mm_wmode *wm = r->engine.watcher.mode;
-	if (wm && wm->timeout_ms > 0) {
-		long now = (long)(get_time_us() / 1000);
-		long begin = r->mode_entry_ms > r->engine.watcher.last_event_ms
-				 ? r->mode_entry_ms
-				 : r->engine.watcher.last_event_ms;
-		int idle_ok = !wm->timeout_only_if_idle ||
-			      !mm_motion_moving(&r->motion);
-		if (idle_ok && now - begin >= wm->timeout_ms)
-			mm_watcher_switch_mode(&r->engine.watcher,
-					       wm->timeout_mode, now);
+	/* Built-in virtual keys and the idle hint for mode timeouts. */
+builtins:
+	{
+		struct mm_watcher *w = &r->engine.watcher;
+		int moving = mm_motion_moving(&r->motion);
+		int wheeling = mm_wheel_wheeling(&r->wheel);
+		int idle = !moving && !wheeling;
+		w->idle_hint = idle;
+		if (!idle)
+			w->not_idle_ms = now_ms;
+
+		struct {
+			const char *name;
+			int on;
+		} vks[] = {
+		    {"ismoving", moving},
+		    {"iswheeling", wheeling},
+		    {"isidling", idle},
+		};
+		for (size_t i = 0; i < sizeof vks / sizeof *vks; i++) {
+			int k = mm_key_lookup(r->ctx.reg, vks[i].name);
+			if (k < 0)
+				continue;
+			if (vks[i].on)
+				mm_keyset_add(&w->virtual_pressed, k);
+			else
+				w->virtual_pressed.bits[k / 64] &=
+				    ~(1ULL << (k % 64));
+		}
 	}
 }
 
@@ -931,10 +951,15 @@ int mm_runtime_load(struct platform *platform, const char *config_path)
 	mm_engine_init(&rt.engine, platform, &rt.ctx, rt.wmodes, rt.n_wmodes,
 		       &default_dur, &features);
 
-	/* Initially pressed virtual keys. */
+	/* Initially pressed virtual keys, and ismacos always. */
 	for (size_t i = 0; i < rt.cfg.n_initially_pressed; i++)
 		mm_keyset_add(&rt.engine.watcher.virtual_pressed,
 			      rt.cfg.initially_pressed[i]);
+	{
+		int k = mm_key_lookup(rt.ctx.reg, "ismacos");
+		if (k >= 0)
+			mm_keyset_add(&rt.engine.watcher.virtual_pressed, k);
+	}
 
 	/* Start in idle-mode. */
 	if (mm_watcher_find_mode(&rt.engine.watcher, "idle-mode"))
@@ -959,6 +984,12 @@ int mm_runtime_run(struct platform *platform, const char *config_path)
 struct mm_watcher *mm_runtime_watcher(void)
 {
 	return &rt.engine.watcher;
+}
+
+/* Test access: one engine tick without a platform. */
+void mm_runtime_test_tick(double delta_seconds, long now_ms)
+{
+	feat_tick(&rt, delta_seconds, now_ms);
 }
 
 /* Hook used by the engine loop: hint selection supersedes combos. */

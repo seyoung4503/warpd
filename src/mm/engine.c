@@ -72,7 +72,7 @@ static void engine_send_key(void *ud, int key, int pressed)
 	struct mm_engine *e = ((struct engine_ud *)ud)->e;
 	uint8_t code = e->code_of[key];
 
-	if (code && e->platform->send_key)
+	if (code && e->platform && e->platform->send_key)
 		e->platform->send_key(code, pressed);
 
 	/* Re-injected holds need synthetic auto-repeat: the grab eats the
@@ -219,13 +219,14 @@ void mm_engine_run_macro(struct mm_engine *e, const struct mm_macro *macro,
 			if (resolve_output_key(e, macro, match, &mv->key, 0,
 					       &key) < 0)
 				break;
-			if (e->code_of[key] && e->platform->send_key)
+			if (e->code_of[key] && e->platform &&
+			    e->platform->send_key)
 				e->platform->send_key(
 				    e->code_of[key],
 				    mv->kind == MM_MACRO_OS_PRESS);
 			break;
 		case MM_MACRO_TEXT:
-			if (e->platform->type_text)
+			if (e->platform && e->platform->type_text)
 				e->platform->type_text(mv->text);
 			break;
 		case MM_MACRO_WAIT:
@@ -297,7 +298,7 @@ void mm_engine_tick(struct mm_engine *e, long now_ms)
 	}
 
 	if (e->features.tick)
-		e->features.tick(e->features.ud, TICK_MS / 1000.0);
+		e->features.tick(e->features.ud, TICK_MS / 1000.0, now_ms);
 }
 
 void mm_engine_run(struct mm_engine *e)

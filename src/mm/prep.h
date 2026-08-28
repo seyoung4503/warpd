@@ -33,9 +33,11 @@ struct mm_binding {
 	int bound; /* the concrete key the name resolved to */
 };
 
+#define MM_MAX_ALIAS_KEYS 16
+
 struct mm_alias_keys {
 	int alias;
-	int keys[MM_MAX_KEYS];
+	int keys[MM_MAX_ALIAS_KEYS];
 	size_t n;
 };
 

@@ -80,7 +80,7 @@ static void expanded_add(struct expanded *e, int alias, int key)
 		slot->alias = alias;
 		slot->n = 0;
 	}
-	if (slot->n < MM_MAX_KEYS)
+	if (slot->n < MM_MAX_ALIAS_KEYS)
 		slot->keys[slot->n++] = key;
 }
 

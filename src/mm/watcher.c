@@ -20,6 +20,7 @@
 /* ------------------------------------------------------------- helpers */
 
 static void compute_precond_keys(struct mm_watcher *w);
+static int watcher_key_event(struct mm_watcher *w, const struct mm_key_event *ev);
 
 struct mm_wmode *mm_watcher_find_mode(struct mm_watcher *w, const char *name)
 {
@@ -27,6 +28,20 @@ struct mm_wmode *mm_watcher_find_mode(struct mm_watcher *w, const char *name)
 		if (!strcmp(w->modes[i].name, name))
 			return &w->modes[i];
 	return NULL;
+}
+
+/* Does this combo absorb events through an eating wait (+{...})? */
+static int combo_wait_eats(const struct mm_combo *c)
+{
+	for (size_t i = 0; i < c->n_sets; i++)
+		for (size_t j = 0; j < c->sets[i].n; j++) {
+			const struct mm_move *m = &c->sets[i].moves[j];
+			if (m->kind == MM_MOVE_WAIT && m->wait_eat &&
+			    (m->scope != MM_WAIT_KEYS || m->all_except ||
+			     !mm_keyset_empty(&m->ignored)))
+				return 1;
+		}
+	return 0;
 }
 
 static int combo_is_all_wait(const struct mm_combo *c)
@@ -154,6 +169,39 @@ struct fired {
 	struct mm_match match;
 };
 
+/* Resolves a macro output keyref to the concrete key: alias bindings
+ * from the match, then the macro's alias remap. -1 when unresolvable. */
+static int macro_resolve_key(const struct mm_macro *macro,
+			     const struct mm_match *match,
+			     const struct mm_keyref *ref)
+{
+	int key = ref->key;
+
+	if (ref->alias >= 0 && match) {
+		for (size_t i = 0; i < match->n_alias_keys; i++)
+			if (match->alias_keys[i].alias == ref->alias &&
+			    match->alias_keys[i].n)
+				key = match->alias_keys[i].keys[0];
+		if (key < 0)
+			for (size_t i = 0; i < match->n_negated; i++)
+				if (match->negated[i].alias == ref->alias)
+					key = match->negated[i].bound;
+	}
+	if (key < 0)
+		return -1;
+
+	for (size_t i = 0; i < macro->n_remaps; i++) {
+		const struct mm_remap_entry *r = &macro->remaps[i];
+		if (r->alias != ref->alias)
+			continue;
+		if (r->from_key < 0 || r->from_key == key) {
+			key = r->to_key;
+			break;
+		}
+	}
+	return key;
+}
+
 static void run_entry_commands(struct mm_watcher *w, const struct fired *f,
 			       long now_ms)
 {
@@ -201,22 +249,40 @@ static void run_entry_commands(struct mm_watcher *w, const struct fired *f,
 			break;
 		}
 
-		/* Macro watcher-moves feed virtual keys back in. */
+		/* Macro watcher-moves: virtual keys flip state; real keys
+		 * are fed back through the combo engine ("-> home"
+		 * completes another combo's tap, "-> #key ~key" likewise
+		 * through a remap). */
 		if (cmd->kind == MM_CMD_MACRO) {
 			for (size_t mv = 0; mv < cmd->macro.n; mv++) {
 				const struct mm_macro_move *m =
 				    &cmd->macro.moves[mv];
-				int key = m->key.key;
+				int key = macro_resolve_key(&cmd->macro,
+							    &f->match,
+							    &m->key);
 				if (key < 0)
 					continue;
-				if (!key_is_virtual(w, key))
+				if (m->kind != MM_MACRO_WATCH_PRESS &&
+				    m->kind != MM_MACRO_WATCH_RELEASE &&
+				    m->kind != MM_MACRO_WATCH_TAP)
 					continue;
-				if (m->kind == MM_MACRO_WATCH_PRESS)
-					mm_watcher_virtual_key(w, key, 1,
-							       now_ms);
-				else if (m->kind == MM_MACRO_WATCH_RELEASE)
-					mm_watcher_virtual_key(w, key, 0,
-							       now_ms);
+				if (key_is_virtual(w, key)) {
+					if (m->kind != MM_MACRO_WATCH_RELEASE)
+						mm_watcher_virtual_key(
+						    w, key, 1, now_ms);
+					if (m->kind != MM_MACRO_WATCH_PRESS)
+						mm_watcher_virtual_key(
+						    w, key, 0, now_ms);
+				} else {
+					struct mm_key_event ev = {now_ms, key,
+								  1};
+					if (m->kind != MM_MACRO_WATCH_RELEASE)
+						mm_watcher_key_event(w, &ev);
+					if (m->kind != MM_MACRO_WATCH_PRESS) {
+						ev.pressed = 0;
+						mm_watcher_key_event(w, &ev);
+					}
+				}
 			}
 		}
 	}
@@ -256,6 +322,14 @@ static void process_mode(struct mm_watcher *w, const struct mm_key_event *ev,
 
 			mm_prep_match(&w->prep, w->ctx, combo, &w->default_dur,
 				      &match);
+
+			/* A fired entry stays blocked from re-running only
+			 * while its combo still matches completely; once
+			 * the preparation moves on it can fire again. */
+			if (w->entry_blocked[e] &&
+			    (!match.matched || !match.complete))
+				w->entry_blocked[e] = 0;
+
 			if (!match.matched)
 				continue;
 			if (!precondition_ok(w, combo, &match))
@@ -271,6 +345,8 @@ static void process_mode(struct mm_watcher *w, const struct mm_key_event *ev,
 			int event_absorbed = match.last_event_absorbed;
 			if (event_matched || event_absorbed)
 				r->event_in_match = 1;
+			if (event_absorbed && combo_wait_eats(combo))
+				r->eat = 1;
 
 			if (event_matched && match.n_moves) {
 				const struct mm_resolved_move *lm =
@@ -393,6 +469,7 @@ void mm_watcher_init(struct mm_watcher *w, struct mm_parse_ctx *ctx,
 	w->default_dur = *default_dur;
 	w->ops = *ops;
 	w->mode = &modes[0];
+	w->idle_hint = 1;
 	compute_precond_keys(w);
 }
 
@@ -417,11 +494,35 @@ static void compute_precond_keys(struct mm_watcher *w)
 void mm_watcher_switch_mode(struct mm_watcher *w, const char *name,
 			    long now_ms)
 {
-	struct mm_wmode *mode = mm_watcher_find_mode(w, name);
-	if (!mode) {
-		fprintf(stderr, "mm: unknown mode %s\n", name);
-		return;
+	struct mm_wmode *mode;
+
+	if (!strcmp(name, "previous-mode-from-history-stack")) {
+		mode = w->n_history ? w->history[--w->n_history] : NULL;
+		if (!mode)
+			mode = mm_watcher_find_mode(w, "idle-mode");
+		if (!mode)
+			return;
+	} else {
+		mode = mm_watcher_find_mode(w, name);
+		if (!mode) {
+			fprintf(stderr, "mm: unknown mode %s\n", name);
+			return;
+		}
+		/* Already on the stack: this is a return, pop down to and
+		 * including it. Otherwise push the current mode if asked. */
+		int on_stack = -1;
+		for (size_t i = 0; i < w->n_history; i++)
+			if (w->history[i] == mode)
+				on_stack = (int)i;
+		if (on_stack >= 0)
+			w->n_history = (size_t)on_stack;
+		else if (w->mode && w->mode->push_to_history &&
+			 w->n_history <
+			     sizeof w->history / sizeof w->history[0])
+			w->history[w->n_history++] = w->mode;
 	}
+
+	printf("mm: Switching to %s\n", mode->name);
 	w->mode = mode;
 	compute_precond_keys(w);
 	w->mode_entry_ms = now_ms;
@@ -447,10 +548,31 @@ void mm_watcher_virtual_key(struct mm_watcher *w, int key, int pressed,
 int mm_watcher_key_event(struct mm_watcher *w, const struct mm_key_event *ev)
 {
 	struct round r;
+	static int depth;
+
+	/* Macro outputs feed back into the engine; a configuration can
+	 * form a cycle, so cap the reentrancy depth instead of spinning. */
+	if (depth > 8) {
+		fprintf(stderr,
+			"mm: macro feedback loop detected on key %s, "
+			"dropping event\n",
+			mm_key_name(w->ctx->reg, ev->key));
+		return 0;
+	}
+	depth++;
+
+	int eat = watcher_key_event(w, ev);
+	depth--;
+	return eat;
+}
+
+static int watcher_key_event(struct mm_watcher *w,
+			     const struct mm_key_event *ev)
+{
+	struct round r;
 
 	w->last_event_ms = ev->time_ms;
 	w->n_waiting = 0; /* a new event re-decides waiting combos */
-	memset(w->entry_blocked, 0, sizeof w->entry_blocked);
 
 	/* Unhandled contagion: while an unhandled key is held, subsequent
 	 * presses skip the engine entirely. */
@@ -504,16 +626,45 @@ int mm_watcher_key_event(struct mm_watcher *w, const struct mm_key_event *ev)
 				if (r.entry_alive[e])
 					ek->eaters[ek->n_eaters++] =
 					    &w->mode->entries[e];
+			/* The key that completed a combo this round was
+			 * consumed by it: it never regurgitates. */
+			for (size_t i = 0; i < r.n_fired; i++)
+				for (size_t mv = 0;
+				     mv < r.fired[i].match.n_moves; mv++)
+					if (r.fired[i].match.moves[mv].key ==
+					    ev->key)
+						ek->completed = 1;
 		}
 	}
 
 	if (!ev->pressed) {
 		struct mm_eaten_key *ek = eaten_find(w, ev->key);
 		if (ek) {
-			int eat_release = !ek->regurgitated;
-			eaten_remove(w, ek);
-			if (eat_release)
+			int alive = 0;
+			for (size_t j = 0; j < ek->n_eaters; j++) {
+				size_t idx =
+				    ek->eaters[j] - w->mode->entries;
+				if (idx < w->mode->n_entries &&
+				    r.entry_alive[idx])
+					alive = 1;
+			}
+			if (ek->regurgitated) {
+				/* Press already replayed: pass the release. */
+				eaten_remove(w, ek);
+			} else if (ek->completed || alive) {
+				eaten_remove(w, ek);
 				r.eat = 1;
+			} else {
+				/* Every eating combo died: replay press and
+				 * release to the OS (alsoRelease). */
+				if (w->ops.send_key) {
+					w->ops.send_key(w->ops.ud, ev->key, 1);
+					w->ops.send_key(w->ops.ud, ev->key, 0);
+				}
+				eaten_remove(w, ek);
+				r.eat = 1; /* the original release is consumed
+					      by the replay */
+			}
 		}
 	}
 
@@ -561,6 +712,21 @@ void mm_watcher_update(struct mm_watcher *w, long now_ms)
 				run_entry_commands(w, &f, now_ms);
 		} else {
 			i++;
+		}
+	}
+
+	/* Mode timeout. */
+	if (w->mode->timeout_ms > 0 &&
+	    (!w->mode->timeout_only_if_idle || w->idle_hint)) {
+		long begin = w->mode_entry_ms;
+		if (w->last_event_ms > begin)
+			begin = w->last_event_ms;
+		if (w->mode->timeout_only_if_idle && w->not_idle_ms > begin)
+			begin = w->not_idle_ms;
+		if (now_ms - begin >= w->mode->timeout_ms) {
+			mm_watcher_switch_mode(w, w->mode->timeout_mode,
+					       now_ms);
+			return;
 		}
 	}
 

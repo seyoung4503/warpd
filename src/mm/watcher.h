@@ -30,6 +30,7 @@ struct mm_wmode {
 	long timeout_ms;          /* 0: disabled */
 	char timeout_mode[64];
 	int timeout_only_if_idle;
+	int push_to_history;
 };
 
 struct mm_watcher_ops {
@@ -88,6 +89,17 @@ struct mm_watcher {
 	long mode_entry_ms;
 	long last_event_ms;
 	int switching; /* suppress SwitchMode during second pass */
+
+	/* Mode history stack (push-mode-to-history-stack /
+	 * previous-mode-from-history-stack). */
+	struct mm_wmode *history[16];
+	size_t n_history;
+
+	/* Set by the engine tick: mouse neither moving nor wheeling.
+	 * Gates timeout.only-if-idle. Defaults to 1. not_idle_ms is the
+	 * last moment the mouse was busy, restarting the idle countdown. */
+	int idle_hint;
+	long not_idle_ms;
 
 	struct mm_watcher_ops ops;
 	const char *active_app; /* process name for app preconditions */

@@ -28,7 +28,7 @@ struct mm_features {
 	void (*move_to_last_hint)(void *ud);
 	void (*position)(void *ud, enum mm_cmd_kind kind, int delta);
 	void (*hint_key)(void *ud, int key, int select);
-	void (*tick)(void *ud, double delta_seconds);
+	void (*tick)(void *ud, double delta_seconds, long now_ms);
 	void (*mode_changed)(void *ud, const struct mm_wmode *mode);
 };
 
