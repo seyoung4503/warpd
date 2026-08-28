@@ -9,7 +9,9 @@
 #include "combo.h"
 #include "event.h"
 
-#define MM_MAX_EVENTS 128
+/* Rolling preparation buffer size. Bounds the matcher's recursion depth
+ * and frame footprint; no shipped combo needs more than a few events. */
+#define MM_MAX_EVENTS 64
 #define MM_MAX_MATCHED 64
 #define MM_MAX_BINDINGS 32
 

@@ -246,6 +246,7 @@ static void *mainloop(void *arg)
 void platform_run(int (*main)(struct platform *platform))
 {
 	pthread_t thread;
+	pthread_attr_t attr;
 
 	[NSApplication sharedApplication];
 	[NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
@@ -254,7 +255,14 @@ void platform_run(int (*main)(struct platform *platform))
 	macos_init_mouse();
 	macos_init_screen();
 
-	pthread_create(&thread, NULL, mainloop, (void *)main);
+	/*
+	 * Secondary threads get a 512KB stack by default on macOS; the mm
+	 * combo matcher's backtracking recursion needs main-thread-sized
+	 * headroom.
+	 */
+	pthread_attr_init(&attr);
+	pthread_attr_setstacksize(&attr, 8 * 1024 * 1024);
+	pthread_create(&thread, &attr, mainloop, (void *)main);
 
 	[NSApp run];
 }
