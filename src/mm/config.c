@@ -841,6 +841,8 @@ static void cmd_copy(struct mm_config *cfg, struct mm_cmd *dst,
 static struct mm_bag *mode_bag(struct mm_mode *m, const char *section,
 			       int create)
 {
+	if (!m)
+		return NULL;
 	for (size_t i = 0; i < m->n_bags; i++)
 		if (!strcmp(m->bags[i].section, section))
 			return &m->bags[i];

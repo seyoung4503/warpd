@@ -749,7 +749,6 @@ static void hint_show(struct mm_runtime *r, const struct mm_mode *mode)
 	spec.y = 0;
 	spec.w = w;
 	spec.h = h;
-	spec.cell_w = bag_double(NULL, "", "", 0); /* fixed sizing below */
 	spec.cell_w = bag_double(mode, "hint", "grid-cell-width", 73);
 	spec.cell_h = bag_double(mode, "hint", "grid-cell-height", 41);
 	spec.rows = 0;
