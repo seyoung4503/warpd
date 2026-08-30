@@ -432,6 +432,9 @@ static void grid_cursor(struct mm_runtime *r)
 	screen_t scr;
 
 	r->platform->mouse_get_position(&scr, NULL, NULL);
+	if (getenv("MM_DEBUG"))
+		fprintf(stderr, "grid_cursor -> %d,%d\n",
+			(int)(r->gx + r->gw / 2), (int)(r->gy + r->gh / 2));
 	r->platform->mouse_move(scr, (int)(r->gx + r->gw / 2),
 				(int)(r->gy + r->gh / 2));
 }
@@ -444,6 +447,9 @@ static void grid_show(struct mm_runtime *r, const struct mm_mode *mode)
 
 	r->platform->mouse_get_position(&scr, NULL, NULL);
 	r->platform->screen_get_dimensions(scr, &w, &h);
+	if (getenv("MM_DEBUG"))
+		fprintf(stderr, "grid_show: scr=%p %dx%d color=%s\n",
+			(void *)scr, w, h, color ? color : "(null)");
 	r->gx = 0;
 	r->gy = 0;
 	r->gw = w;
@@ -875,6 +881,10 @@ static void feat_mode_changed(void *ud, const struct mm_wmode *wmode)
 		hint_hide(r);
 
 	const struct mm_bag *grid_bag = mm_mode_bag(mode, "grid");
+	if (getenv("MM_DEBUG"))
+		fprintf(stderr, "mode_changed %s: cfg_mode=%p grid_bag=%p n=%zu mesh=%d\n",
+			wmode->name, (void *)mode, (void *)grid_bag,
+			grid_bag ? grid_bag->n : 0, r->mesh_active);
 	if (grid_bag && grid_bag->n && !r->mesh_active)
 		grid_show(r, mode);
 	else

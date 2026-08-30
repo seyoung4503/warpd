@@ -408,6 +408,12 @@ void mm_engine_run(struct mm_engine *e)
 
 		if (ev) {
 			int key = e->key_of[ev->code];
+			if (getenv("MM_DEBUG"))
+				fprintf(stderr, "ev code=%d key=%s pressed=%d grab=%d mask=%d\n",
+					ev->code,
+					key >= 0 ? mm_key_name(e->ctx->reg, key) : "?",
+					ev->pressed, e->grabbing,
+					e->eat_mask[ev->code]);
 			if (key >= 0) {
 				int eat;
 				/* Hint selection supersedes combos, but the
