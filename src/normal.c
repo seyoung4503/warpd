@@ -265,7 +265,17 @@ exit:
 	scroll_stop();
 
 	platform->mouse_show();
-	platform->screen_clear(scr);
+
+	/* Clear every screen, not just the current one: if the cursor
+	 * crossed monitors mid-mode, the screen it left keeps a ghost
+	 * overlay painted otherwise. */
+	{
+		screen_t screens[MAX_SCREENS];
+		size_t nscr, si;
+		platform->screen_list(screens, &nscr);
+		for (si = 0; si < nscr; si++)
+			platform->screen_clear(screens[si]);
+	}
 
 	platform->input_ungrab_keyboard();
 
