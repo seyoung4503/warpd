@@ -690,6 +690,17 @@ static void hint_show(struct mm_runtime *r, const struct mm_mode *mode)
 		snprintf(buf, sizeof buf, "%s", selection_keys);
 		for (char *tok = strtok(buf, " \t"); tok && r->alphabet_n < 64;
 		     tok = strtok(NULL, " \t")) {
+			/* A token may name a key alias (hint1key = 30 keys). */
+			struct mm_alias *alias =
+			    mm_alias_lookup(r->ctx.aliases, tok);
+			if (alias) {
+				for (size_t m = 0; m < alias->n_members &&
+						   r->alphabet_n < 64;
+				     m++)
+					r->alphabet[r->alphabet_n++] =
+					    alias->members[m];
+				continue;
+			}
 			int k = mm_key_lookup(r->ctx.reg, tok);
 			if (k >= 0)
 				r->alphabet[r->alphabet_n++] = k;
@@ -761,7 +772,20 @@ static void hint_show(struct mm_runtime *r, const struct mm_mode *mode)
 	}
 	r->mesh_active = 1;
 	r->n_typed = 0;
-	printf("mm: hint mesh: %zu hints\n", r->mesh.n);
+	{
+		char first[64] = "";
+		for (int k = 0; r->mesh.n && k < r->mesh.hints[0].n_keys; k++) {
+			const char *nm = mm_key_name(
+			    r->ctx.reg, r->mesh.hints[0].keys[k]);
+			strncat(first, nm ? nm : "?", 4);
+		}
+		printf("mm: hint mesh: %zu hints, %d-key labels, alphabet %d, "
+		       "first=%s at %.0f,%.0f\n",
+		       r->mesh.n, r->mesh.n ? r->mesh.hints[0].n_keys : 0,
+		       r->alphabet_n, first,
+		       r->mesh.n ? r->mesh.hints[0].cx : 0,
+		       r->mesh.n ? r->mesh.hints[0].cy : 0);
+	}
 	hint_draw(r);
 }
 
