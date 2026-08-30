@@ -10,6 +10,12 @@ int mode_loop(int initial_mode, int oneshot, int record_history)
 		int btn = 0;
 		config_input_whitelist(NULL, 0);
 
+		/* Input became invalid (macOS permission revoked): a sub-mode
+		 * bailed out — leave the mode loop entirely rather than
+		 * switching into another mode that would just bail again. */
+		if (platform->input_interrupted && platform->input_interrupted())
+			goto exit;
+
 		switch (mode) {
 		case MODE_HISTORY:
 			if (history_hint_mode() < 0)

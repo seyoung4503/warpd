@@ -171,6 +171,7 @@ static void *mainloop(void *arg)
 		.input_lookup_code = osx_input_lookup_code,
 		.input_lookup_name = osx_input_lookup_name,
 		.input_next_event = osx_input_next_event,
+		.input_interrupted = osx_input_interrupted,
 		.input_ungrab_keyboard = osx_input_ungrab_keyboard,
 		.input_wait = osx_input_wait,
 		.mouse_click = osx_mouse_click,

@@ -130,6 +130,14 @@ struct input_event *grid_mode()
 		int idx;
 
 		ev = platform->input_next_event(10);
+
+		/* Permission revoked (macOS): unwind instead of spinning. */
+		if (!ev && platform->input_interrupted &&
+		    platform->input_interrupted()) {
+			ev = NULL;
+			goto exit;
+		}
+
 		platform->mouse_get_position(NULL, &mx, &my);
 
 		if (mouse_process_key(ev, "grid_up", "grid_down", "grid_left", "grid_right")) {

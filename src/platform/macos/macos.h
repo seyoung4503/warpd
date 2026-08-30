@@ -123,6 +123,7 @@ void osx_scroll(int direction);
 void osx_copy_selection();
 void osx_monitor_file(const char *_path);
 void osx_input_interrupt();
+int osx_input_interrupted();
 void osx_commit();
 
 #endif

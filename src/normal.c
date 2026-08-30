@@ -116,6 +116,15 @@ struct input_event *normal_mode(struct input_event *start_ev, int oneshot)
 			start_ev = NULL;
 		}
 
+		/* Permission revoked (macOS): the tap is gone and no event
+		 * will ever arrive, so leave the mode instead of spinning
+		 * with the cursor hidden. */
+		if (!ev && platform->input_interrupted &&
+		    platform->input_interrupted()) {
+			ev = NULL;
+			goto exit;
+		}
+
 		platform->mouse_get_position(&scr, &mx, &my);
 
 		if (!system_cursor && on_time) {

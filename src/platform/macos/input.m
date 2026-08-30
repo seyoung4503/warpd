@@ -9,6 +9,15 @@
 static int grabbed = 0;
 static long grabbed_time;
 
+/*
+ * Set while accessibility permission is revoked (the tap is torn down and
+ * no events can arrive). Mode loops that read input with a timeout cannot
+ * otherwise tell a revocation apart from an ordinary 10ms timeout, so they
+ * would spin forever with the cursor hidden. They consult this to unwind
+ * back to the idle wait instead. Cleared when permission returns.
+ */
+static volatile int input_invalid = 0;
+
 static int input_fds[2];
 static struct input_event *grabbed_keys;
 static size_t grabbed_keys_sz = 0;
@@ -74,6 +83,12 @@ void osx_input_interrupt()
 {
 	struct input_event ev = {0};
 	write_message(input_fds[1], &ev, sizeof ev);
+}
+
+/* Nonzero while input is invalid because permission was revoked. */
+int osx_input_interrupted()
+{
+	return input_invalid;
 }
 
 static CGEventRef eventTapCallback(CGEventTapProxy proxy, CGEventType type,
@@ -319,21 +334,35 @@ struct input_event *osx_input_next_event(int timeout)
 
 struct input_event *osx_input_wait(struct input_event *keys, size_t sz)
 {
-	grabbed_keys = keys;
-	grabbed_keys_sz = sz;
+	/*
+	 * grabbed_keys/_sz are read by the tap callback on the main thread.
+	 * Update them there too (as grab/ungrab already do) so the callback
+	 * never sees a NULL pointer paired with a nonzero size mid-update.
+	 */
+	dispatch_sync(dispatch_get_main_queue(), ^{
+		grabbed_keys = keys;
+		grabbed_keys_sz = sz;
+	});
 
 	while (1) {
 		size_t i;
 		struct input_event *ev = osx_input_next_event(0);
 
-		if (ev == NULL)
+		if (ev == NULL) {
+			dispatch_sync(dispatch_get_main_queue(), ^{
+				grabbed_keys = NULL;
+				grabbed_keys_sz = 0;
+			});
 			return NULL;
+		}
 
 		for (i = 0; i < sz; i++)
 			if (ev->pressed && keys[i].code == ev->code &&
 			    keys[i].mods == ev->mods) {
-				grabbed_keys = NULL;
-				grabbed_keys_sz = 0;
+				dispatch_sync(dispatch_get_main_queue(), ^{
+					grabbed_keys = NULL;
+					grabbed_keys_sz = 0;
+				});
 
 				return ev;
 			}
@@ -507,13 +536,16 @@ static void destroy_tap()
 static void check_permission()
 {
 	if (AXIsProcessTrusted()) {
-		if (!tap && create_tap() == 0)
+		if (!tap && create_tap() == 0) {
+			input_invalid = 0;
 			fprintf(stderr, "warpd: accessibility permission restored, keyboard tap re-established\n");
+		}
 		return;
 	}
 
 	if (tap) {
 		grabbed = 0;
+		input_invalid = 1;
 		destroy_tap();
 		fprintf(stderr, "warpd: accessibility permission revoked, keyboard tap released\n");
 		osx_input_interrupt();

@@ -53,6 +53,14 @@ struct platform {
 	const char *(*input_lookup_name)(uint8_t code, int shifted);
 
 	/*
+	 * Optional (may be NULL): nonzero when input has become invalid and
+	 * the current mode should unwind to the idle wait — e.g. macOS
+	 * accessibility permission was revoked. Timeout-based mode loops
+	 * consult it to tell a revocation apart from an ordinary timeout.
+	 */
+	int (*input_interrupted)();
+
+	/*
 	 * Efficiently listen for one or more input events before
 	 * grabbing the keyboard (including the event itself)
 	 * and returning the matched event.
