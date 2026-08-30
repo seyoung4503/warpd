@@ -125,4 +125,10 @@ void osx_monitor_file(const char *_path);
 void osx_input_interrupt();
 void osx_commit();
 
+const char *osx_active_app();
+void osx_type_text(const char *utf8);
+
+size_t osx_ui_elements(struct ui_element *out, size_t max, int timeout_ms);
+void osx_input_set_eat_mask(const uint8_t *mask);
+
 #endif

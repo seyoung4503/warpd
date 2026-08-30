@@ -29,6 +29,10 @@ struct input_event {
 	uint8_t pressed;
 };
 
+struct ui_element {
+	double x, y, w, h;
+};
+
 struct hint {
 	int x;
 	int y;
@@ -94,6 +98,21 @@ struct platform {
 	* is called.
 	*/
 	void (*commit)();
+
+	/* Optional (mm engine); may be NULL on platforms without support. */
+
+	/* Name of the frontmost application's executable. */
+	const char *(*active_app)();
+	/* Types a UTF-8 string as keyboard input. */
+	void (*type_text)(const char *utf8);
+	/* Sends a synthetic key press/release that bypasses the grab. */
+	void (*send_key)(uint8_t code, int pressed);
+	/* Enumerates actionable UI elements of the frontmost window. */
+	size_t (*ui_elements)(struct ui_element *out, size_t max,
+			      int timeout_ms);
+	/* Selective synchronous eating while ungrabbed: keys marked in the
+	 * 256-entry mask are eaten in the tap callback; NULL clears. */
+	void (*input_set_eat_mask)(const uint8_t *mask);
 };
 
 void platform_run(int (*main) (struct platform *platform));

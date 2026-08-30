@@ -1,6 +1,6 @@
 .PHONY: rel all install clean
 
-CFILES=$(shell find src/*.c)
+CFILES=$(shell find src/*.c src/mm/*.c)
 OBJCFILES=$(shell find src/platform/macos -name '*.m')
 OBJECTS=$(CFILES:.c=.o) $(OBJCFILES:.m=.o)
 

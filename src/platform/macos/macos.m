@@ -119,6 +119,52 @@ void osx_copy_selection()
 	send_key(osx_input_lookup_code("c", &shifted), 0);
 }
 
+const char *osx_active_app()
+{
+	static char name[256];
+
+	NSRunningApplication *app =
+	    [[NSWorkspace sharedWorkspace] frontmostApplication];
+	if (!app)
+		return NULL;
+
+	NSString *exe = [[app executableURL] lastPathComponent];
+	if (!exe)
+		exe = [app localizedName];
+	if (!exe)
+		return NULL;
+
+	strncpy(name, [exe UTF8String], sizeof name - 1);
+	name[sizeof name - 1] = 0;
+	return name;
+}
+
+void osx_type_text(const char *utf8)
+{
+	NSString *str = [NSString stringWithUTF8String:utf8];
+	if (!str)
+		return;
+
+	/* CGEventKeyboardSetUnicodeString takes UTF-16 units; send in
+	 * chunks so arbitrarily long strings work. */
+	NSUInteger len = [str length];
+	for (NSUInteger i = 0; i < len; i += 16) {
+		NSUInteger n = MIN((NSUInteger)16, len - i);
+		unichar units[16];
+		[str getCharacters:units range:NSMakeRange(i, n)];
+
+		CGEventRef down = CGEventCreateKeyboardEvent(NULL, 0, true);
+		CGEventKeyboardSetUnicodeString(down, n, units);
+		CGEventPost(kCGHIDEventTap, down);
+		CFRelease(down);
+
+		CGEventRef up = CGEventCreateKeyboardEvent(NULL, 0, false);
+		CGEventKeyboardSetUnicodeString(up, n, units);
+		CGEventPost(kCGHIDEventTap, up);
+		CFRelease(up);
+	}
+}
+
 void osx_scroll(int direction)
 {
 	int y = 0;
@@ -186,6 +232,11 @@ static void *mainloop(void *arg)
 		.screen_list = osx_screen_list,
 		.scroll = osx_scroll,
 		.monitor_file = osx_monitor_file,
+		.active_app = osx_active_app,
+		.type_text = osx_type_text,
+		.send_key = send_key,
+		.ui_elements = osx_ui_elements,
+		.input_set_eat_mask = osx_input_set_eat_mask,
 	};
 
 	main(&platform);
@@ -196,6 +247,7 @@ static void *mainloop(void *arg)
 void platform_run(int (*main)(struct platform *platform))
 {
 	pthread_t thread;
+	pthread_attr_t attr;
 
 	[NSApplication sharedApplication];
 	[NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
@@ -204,7 +256,14 @@ void platform_run(int (*main)(struct platform *platform))
 	macos_init_mouse();
 	macos_init_screen();
 
-	pthread_create(&thread, NULL, mainloop, (void *)main);
+	/*
+	 * Secondary threads get a 512KB stack by default on macOS; the mm
+	 * combo matcher's backtracking recursion needs main-thread-sized
+	 * headroom.
+	 */
+	pthread_attr_init(&attr);
+	pthread_attr_setstacksize(&attr, 8 * 1024 * 1024);
+	pthread_create(&thread, &attr, mainloop, (void *)main);
 
 	[NSApp run];
 }

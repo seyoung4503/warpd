@@ -9,6 +9,14 @@
 static int grabbed = 0;
 static long grabbed_time;
 
+/*
+ * Selective eating (mm engine): while not grabbed, keys marked in this
+ * mask are eaten synchronously in the callback (and re-injected by the
+ * engine when its verdict is pass); unmarked keys flow through
+ * untouched, so ordinary typing never round-trips.
+ */
+static uint8_t eat_mask[256];
+
 static int input_fds[2];
 static struct input_event *grabbed_keys;
 static size_t grabbed_keys_sz = 0;
@@ -197,6 +205,15 @@ static CGEventRef eventTapCallback(CGEventTapProxy proxy, CGEventType type,
 
 	write_message(input_fds[1], &ev, sizeof ev);
 
+	/*
+	 * Modifier events always pass through to the OS, even while
+	 * grabbed: eating a flagsChanged and re-posting a synthetic one
+	 * desyncs the system modifier state (stuck shift, broken IME
+	 * language switching). The engine still sees them via the pipe.
+	 */
+	if (type == kCGEventFlagsChanged)
+		return event;
+
 	for (i = 0; i < grabbed_keys_sz; i++)
 		if (grabbed_keys[i].code == code &&
 		    grabbed_keys[i].mods == active_mods) {
@@ -211,7 +228,25 @@ static CGEventRef eventTapCallback(CGEventTapProxy proxy, CGEventType type,
 			return nil;
 		}
 	}
+
+	if (eat_mask[code])
+		return nil;
+
 	return event;
+}
+
+void osx_input_set_eat_mask(const uint8_t *mask)
+{
+	static uint8_t local[256];
+
+	if (mask)
+		memcpy(local, mask, sizeof local);
+	dispatch_sync(dispatch_get_main_queue(), ^{
+		if (mask)
+			memcpy(eat_mask, local, sizeof eat_mask);
+		else
+			memset(eat_mask, 0, sizeof eat_mask);
+	});
 }
 
 /*
@@ -271,9 +306,22 @@ static void _send_key(uint8_t code, int pressed)
 	passthrough_keys[code]++;
 	CGEventRef ev = CGEventCreateKeyboardEvent(NULL, code - 1, pressed);
 
-	/* quartz inspects the event flags instead of maintaining its own state */
-	if (command_down)
-		CGEventSetFlags(ev, kCGEventFlagMaskCommand);
+	/*
+	 * Quartz inspects the event flags instead of maintaining its own
+	 * state: carry the live physical modifiers so shift+key typed
+	 * through the relay still produces the shifted character.
+	 */
+	CGEventFlags flags = 0;
+	if (command_down || (active_mods & PLATFORM_MOD_META))
+		flags |= kCGEventFlagMaskCommand;
+	if (active_mods & PLATFORM_MOD_SHIFT)
+		flags |= kCGEventFlagMaskShift;
+	if (active_mods & PLATFORM_MOD_CONTROL)
+		flags |= kCGEventFlagMaskControl;
+	if (active_mods & PLATFORM_MOD_ALT)
+		flags |= kCGEventFlagMaskAlternate;
+	if (flags)
+		CGEventSetFlags(ev, flags);
 
 	CGEventPost(kCGHIDEventTap, ev);
 	CFRelease(ev);
