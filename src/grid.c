@@ -17,6 +17,11 @@ static void draw_grid(screen_t scr,
 {
 	int i;
 
+	/* grid_nr / grid_nc are read from config unvalidated; 0 or negative
+	 * would divide by zero here. */
+	if (nr <= 0 || nc <= 0)
+		return;
+
 	const int ygap = (h - ((nr+1)*sz))/nr;
 	const int xgap = (w - ((nc+1)*sz))/nc;
 

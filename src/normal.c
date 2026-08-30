@@ -250,6 +250,11 @@ struct input_event *normal_mode(struct input_event *start_ev, int oneshot)
 	}
 
 exit:
+	/* Clear any in-flight scroll: leaving with a scroll key still held
+	 * otherwise strands v/a and last_tick, and the next entry replays
+	 * the whole idle gap as one burst of scroll events. */
+	scroll_stop();
+
 	platform->mouse_show();
 	platform->screen_clear(scr);
 

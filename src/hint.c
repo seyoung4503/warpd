@@ -56,9 +56,18 @@ static size_t generate_fullscreen_hints(screen_t scr, struct hint *hints)
 	get_hint_size(scr, &w, &h);
 	platform->screen_get_dimensions(scr, &sw, &sh);
 
-	const int nr = strlen(chars);
-	const int nc = strlen(chars);
+	int len = strlen(chars);
 
+	/* An empty hint_chars would divide by zero below; a long one would
+	 * generate len^2 hints and overflow the caller's hints[MAX_HINTS]
+	 * stack array. 45^2 = 2025 <= MAX_HINTS(2048). */
+	if (len == 0)
+		return 0;
+	if (len > 45)
+		len = 45;
+
+	const int nr = len;
+	const int nc = len;
 
 	const int colgap = sw / nc - w;
 	const int rowgap = sh / nr - h;
@@ -121,6 +130,11 @@ static int hint_selection(screen_t scr, struct hint *_hints, size_t _nr_hints)
 		ssize_t len;
 
 		ev = platform->input_next_event(0);
+
+		/* NULL is the interrupt sentinel (e.g. a config-file change):
+		 * leave hint mode cleanly instead of dereferencing it. */
+		if (!ev)
+			break;
 
 		if (!ev->pressed)
 			continue;
@@ -249,7 +263,8 @@ int hintspec_mode()
 
 	get_hint_size(scr, &w, &h);
 
-	while (scanf("%15s %d %d",
+	while (n < MAX_HINTS &&
+	       scanf("%15s %d %d",
 		hints[n].label,
 		&hints[n].x,
 		&hints[n].y) == 3) {

@@ -32,12 +32,15 @@ void screen_selection_mode()
 	platform->input_grab_keyboard();
 	while (1) {
 		ev = platform->input_next_event(0);
+		/* NULL is the interrupt sentinel (config reload): abort. */
+		if (!ev)
+			break;
 		if (ev->pressed)
 			break;
 	}
 	platform->input_ungrab_keyboard();
 
-	for (i = 0; i < n; i++) {
+	for (i = 0; ev && i < n; i++) {
 		const char *key = input_event_tostr(ev);
 
 		if (key[0] == screen_chars[i] && key[1] == 0) {

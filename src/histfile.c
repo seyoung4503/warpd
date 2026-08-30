@@ -16,6 +16,11 @@ static void read_hist(const char *path)
 	hist.sz = 0;
 	read(fd, &hist, sizeof(hist));
 	close(fd);
+
+	/* sz comes straight from the file; a corrupt or crafted value would
+	 * drive out-of-bounds reads/writes on the fixed ents[] array. */
+	if (hist.sz < 0 || hist.sz > MAX_HIST_ENTS)
+		hist.sz = 0;
 }
 
 size_t histfile_read(struct histfile_ent **entries)
