@@ -410,8 +410,11 @@ void mm_engine_run(struct mm_engine *e)
 			int key = e->key_of[ev->code];
 			if (key >= 0) {
 				int eat;
-				/* Hint selection supersedes combos. */
+				/* Hint selection supersedes combos, but the
+				 * watcher's key state must stay in sync. */
 				if (mm_runtime_hint_key(key, ev->pressed)) {
+					mm_watcher_note_consumed(
+					    &e->watcher, key, ev->pressed);
 					mm_engine_tick(e, now_ms);
 					continue;
 				}

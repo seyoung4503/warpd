@@ -539,6 +539,18 @@ void mm_watcher_switch_mode(struct mm_watcher *w, const char *name,
 		w->ops.mode_changed(w->ops.ud, mode);
 }
 
+void mm_watcher_note_consumed(struct mm_watcher *w, int key, int pressed)
+{
+	if (pressed) {
+		mm_keyset_add(&w->pressed, key);
+	} else {
+		w->pressed.bits[key / 64] &= ~(1ULL << (key % 64));
+		struct mm_eaten_key *ek = eaten_find(w, key);
+		if (ek)
+			eaten_remove(w, ek);
+	}
+}
+
 void mm_watcher_virtual_key(struct mm_watcher *w, int key, int pressed,
 			    long now_ms)
 {

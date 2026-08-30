@@ -123,6 +123,13 @@ void mm_watcher_switch_mode(struct mm_watcher *w, const char *name,
 void mm_watcher_virtual_key(struct mm_watcher *w, int key, int pressed,
 			    long now_ms);
 
+/*
+ * Records a key consumed outside the watcher (hint selection): keeps the
+ * pressed set and eaten list in sync without running combo matching, so
+ * preconditions like _{leftalt} do not see ghost keys afterwards.
+ */
+void mm_watcher_note_consumed(struct mm_watcher *w, int key, int pressed);
+
 struct mm_wmode *mm_watcher_find_mode(struct mm_watcher *w, const char *name);
 
 /* Evaluates a combo's precondition against the current key state (used
