@@ -443,6 +443,8 @@ static void update_keymap()
 		fixup("\x08", "backspace");
 		fixup(" ", "space");
 		fixup("\x7f", "delete");
+		fixup("\r", "enter");
+		fixup("\t", "tab");
 #undef fixup
 
 		if (keymap[code].name[0] < 31) { /* Exclude anything else with non printable characters (control codes) */
