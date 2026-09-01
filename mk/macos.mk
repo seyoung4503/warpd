@@ -25,6 +25,7 @@ install:
 		$(DESTDIR)/usr/local/share/man/man1/ \
 		$(DESTDIR)/Library/LaunchAgents && \
 	install -m644 files/warpd.1.gz $(DESTDIR)/usr/local/share/man/man1 && \
+	rm -f $(DESTDIR)/usr/local/bin/warpd && \
 	install -m755 bin/warpd $(DESTDIR)/usr/local/bin/ && \
 	install -m644 files/com.warpd.warpd.plist $(DESTDIR)/Library/LaunchAgents
 uninstall:
