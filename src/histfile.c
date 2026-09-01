@@ -7,13 +7,16 @@ static struct {
 
 static void read_hist(const char *path)
 {
+	hist.sz = 0;
+
 	int fd = open(path, O_RDWR|O_CREAT, 0600);
 	if (fd < 0) {
-		perror("open");
-		exit(-1);
+		/* Can't open the history file (e.g. data dir missing): run
+		 * without persisted history rather than killing the daemon. */
+		perror("warpd: history open");
+		return;
 	}
 
-	hist.sz = 0;
 	read(fd, &hist, sizeof(hist));
 	close(fd);
 
@@ -55,8 +58,10 @@ void histfile_add(int x, int y)
 
 	int fd = open(histpath, O_RDWR|O_CREAT, 0600);
 	if (fd < 0) {
-		perror("open");
-		exit(-1);
+		/* Can't persist history: skip silently rather than dying on
+		 * a mouse click. */
+		perror("warpd: history write");
+		return;
 	}
 
 	write(fd, &hist, sizeof(hist));

@@ -16,10 +16,13 @@ static NSDictionary *get_font_attrs(const char *family, NSColor *color, int h)
 		NSFont *font =
 		    [NSFont fontWithName:[NSString stringWithUTF8String:family]
 				    size:ptsz];
+		/* Unknown font name in config: fall back to the system font
+		 * instead of aborting. */
 		if (!font) {
-			fprintf(stderr, "ERROR: %s is not a valid font\n",
+			fprintf(stderr,
+				"ERROR: %s is not a valid font, using system font\n",
 				family);
-			exit(-1);
+			font = [NSFont systemFontOfSize:ptsz];
 		}
 		attrs = @{
 			NSFontAttributeName : font,

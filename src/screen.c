@@ -9,7 +9,10 @@ void screen_selection_mode()
 	const char *screen_chars = config_get("screen_chars");
 
 	platform->screen_list(screens, &n);
-	assert(strlen(screen_chars) >= n);
+	/* Not enough label chars for the screen count: only label as many
+	 * screens as we have chars, rather than aborting. */
+	if (strlen(screen_chars) < n)
+		n = strlen(screen_chars);
 
 	for (i = 0; i < n; i++) {
 		struct hint hint;

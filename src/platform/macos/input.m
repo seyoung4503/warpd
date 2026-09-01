@@ -404,7 +404,13 @@ static void update_keymap()
 	 */
 	TISInputSourceRef kbd = TISCopyCurrentASCIICapableKeyboardLayoutInputSource();
 
-	assert(kbd);
+	/* Can momentarily return NULL (no ASCII-capable source yet). Keep
+	 * the existing keymap and try again on the next layout change,
+	 * rather than aborting the daemon. */
+	if (!kbd) {
+		pthread_mutex_unlock(&keymap_mtx);
+		return;
+	}
 
 	for (code = 1; code < 256; code++) {
 		if (!valid_keycodes[code]) {

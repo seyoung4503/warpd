@@ -36,8 +36,12 @@ int input_parse_string(struct input_event *ev, const char *s)
 			ev->mods |= PLATFORM_MOD_CONTROL;
 			break;
 		default:
+			/* Bad modifier in a config value: skip this binding
+			 * rather than killing the daemon (input_parse_string
+			 * runs on every config reload). Callers treat -1 as
+			 * "no match". */
 			fprintf(stderr, "%s is not a valid modifier\n", s);
-			exit(-1);
+			return -1;
 		}
 
 		s += 2;

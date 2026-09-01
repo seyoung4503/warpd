@@ -25,8 +25,8 @@
  * system :/. When in doubt, consult docs from the high tower.
  */
 
-#define MAX_DRAWING_HOOKS 32
-#define MAX_BOXES 32
+#define MAX_DRAWING_HOOKS 256
+#define MAX_BOXES 256
 
 struct box {
 	int x;

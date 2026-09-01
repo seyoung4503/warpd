@@ -60,8 +60,10 @@ struct input_event *normal_mode(struct input_event *start_ev, int oneshot)
 	int show_cursor = !system_cursor;
 
 	int n = sscanf(blink_interval, "%d %d", &on_time, &off_time);
-	assert(n > 0);
-	if (n == 1)
+	/* Bad normal_blink_interval: disable blinking instead of aborting. */
+	if (n < 1)
+		on_time = off_time = 0;
+	else if (n == 1)
 		off_time = on_time;
 
 	const char *keys[] = {

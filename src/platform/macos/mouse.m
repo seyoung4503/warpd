@@ -160,6 +160,50 @@ void osx_mouse_get_position(struct screen **_scr, int *_x, int *_y)
 		}
 	}
 
+	/*
+	 * The cursor is inside no screen (monitors were unplugged or
+	 * rearranged, or it sits in the gap of an L-shaped layout). Fall
+	 * back to the nearest screen by edge distance and clamp the point
+	 * into it, rather than killing the daemon.
+	 */
+	if (nr_screens) {
+		struct screen *best = &screens[0];
+		long best_d = -1;
+
+		for (i = 0; i < nr_screens; i++) {
+			struct screen *scr = &screens[i];
+			long dx = 0, dy = 0;
+
+			if (x < scr->x)
+				dx = scr->x - x;
+			else if (x > scr->x + scr->w)
+				dx = x - (scr->x + scr->w);
+			if (y < scr->y)
+				dy = scr->y - y;
+			else if (y > scr->y + scr->h)
+				dy = y - (scr->y + scr->h);
+
+			long d = dx * dx + dy * dy;
+			if (best_d < 0 || d < best_d) {
+				best_d = d;
+				best = scr;
+			}
+		}
+
+		int cx = x - best->x;
+		int cy = y - best->y;
+		if (cx < 0) cx = 0;
+		if (cx > best->w) cx = best->w;
+		if (cy < 0) cy = 0;
+		if (cy > best->h) cy = best->h;
+		cy = best->h - cy;
+
+		if (_x) *_x = cx;
+		if (_y) *_y = cy;
+		if (_scr) *_scr = best;
+		return;
+	}
+
 	fprintf(stderr, "Could not find active screen within (%d, %d)\n", x, y);
 	exit(-1);
 }

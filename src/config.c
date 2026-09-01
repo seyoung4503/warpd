@@ -174,8 +174,14 @@ static void config_add(const char *key, const char *val)
 	struct config_entry *ent;
 	ent = malloc(sizeof(struct config_entry));
 
-	assert(strlen(key) < sizeof ent->key);
-	assert(strlen(val) < sizeof ent->value);
+	/* Oversized key/value: skip this line (the default stays) rather
+	 * than aborting the daemon on a config typo. */
+	if (strlen(key) >= sizeof ent->key || strlen(val) >= sizeof ent->value) {
+		fprintf(stderr, "ERROR: config entry too long, ignoring: %s\n",
+			key);
+		free(ent);
+		return;
+	}
 
 	strcpy(ent->key, key);
 	strcpy(ent->value, val);
@@ -192,8 +198,11 @@ static void config_add(const char *key, const char *val)
 		case OPT_INT:
 			for (i = 0; ent->value[i]; i++)
 				if (!isdigit(ent->value[i]) && !(i == 0 && ent->value[0] == '-')) {
-					fprintf(stderr, "ERROR: %s must be a valid int\n", ent->value);
-					exit(-1);
+					/* Bad int: skip the line, keep the default,
+					 * don't kill the daemon. */
+					fprintf(stderr, "ERROR: %s must be a valid int, ignoring\n", ent->value);
+					free(ent);
+					return;
 				}
 			break;
 		case OPT_BUTTON:

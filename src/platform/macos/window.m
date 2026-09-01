@@ -38,7 +38,9 @@ void window_show(struct window *win)
 
 void window_register_draw_hook(struct window *win, void (*draw)(void *arg, NSView *view), void *arg)
 {
-	assert(win->nr_hooks < MAX_DRAWING_HOOKS);
+	/* Backstop: drop the hook instead of aborting when full. */
+	if (win->nr_hooks >= MAX_DRAWING_HOOKS)
+		return;
 	struct drawing_hook *hook = &win->hooks[win->nr_hooks++];
 
 	hook->hook = draw;

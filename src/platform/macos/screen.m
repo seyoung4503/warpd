@@ -17,7 +17,10 @@ static void draw_hook(void *arg, NSView *view)
 
 void osx_screen_draw_box(struct screen *scr, int x, int y, int w, int h, const char *color)
 {
-	assert(scr->nr_boxes < MAX_BOXES);
+	/* Too many boxes (e.g. a very dense grid): drop the extra instead
+	 * of aborting — a missing line beats a dead daemon. */
+	if (scr->nr_boxes >= MAX_BOXES)
+		return;
 	struct box *b = &scr->boxes[scr->nr_boxes++];
 
 	b->x = x;
